@@ -116,7 +116,11 @@
               const discuss = item.discussionUrl && item.discussionUrl !== item.url
                 ? `<a href="${esc(item.discussionUrl)}" target="_blank" rel="noopener noreferrer">Discussion ↗</a>`
                 : '';
-              const zh = item.titleZh ? `<p class="signal-sub" style="color:var(--text-primary);margin-top:6px;">${esc(item.titleZh)}</p>` : '';
+              const zh = item.summaryZh
+                ? `<p class="signal-sub is-zh-summary">${esc(item.summaryZh)}</p>`
+                : item.titleZh
+                  ? `<p class="signal-sub is-zh-summary">${esc(item.titleZh)}</p>`
+                  : '';
               const sub = item.summary ? `<p class="signal-sub">${esc(item.summary)}</p>` : '';
               return `
                 <article class="archive-item ${item.hot ? 'is-hot' : ''}">

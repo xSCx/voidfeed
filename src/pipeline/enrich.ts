@@ -16,6 +16,62 @@ interface EnrichDecision {
   summaryZh?: string;
 }
 
+const BATCH_SIZE = 16;
+
+async function enrichBatch(
+  batch: SignalItem[],
+  llm: LlmConfig,
+  apiKey: string
+): Promise<Map<string, EnrichDecision>> {
+  const payload = batch.map((item) => ({
+    id: item.id,
+    source: item.sourceLabel,
+    title: item.title,
+    summary: item.summary ?? '',
+  }));
+
+  const systemPrompt = [
+    'You are a sharp tech editor for a minimalist pitch-black AI desktop feed.',
+    'For each input item, produce:',
+    '- keep: boolean (false only for spam, pure promo fluff, or zero-substance chatter)',
+    '- titleZh: crisp 12-30 Simplified Chinese char headline; keep model/product/company/person names in English (e.g. Claude, DeepSeek, Qwen, METR, OpenAI)',
+    '- summaryZh: ONE sharp, concrete Simplified Chinese sentence (22-46 chars) explaining what happened and why it matters; no filler phrases like "本文介绍了/文章讨论了/据悉"; do not repeat titleZh verbatim',
+    'Return strict JSON object: {"results": [{"id": "...", "keep": true, "titleZh": "...", "summaryZh": "..."}]}',
+  ].join('\n');
+
+  const endpoint = `${llm.baseUrl.replace(/\/$/, '')}/chat/completions`;
+  const res = await postJson<ChatCompletionResponse>(
+    endpoint,
+    {
+      model: llm.model,
+      temperature: 0.2,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: JSON.stringify(payload) },
+      ],
+    },
+    {
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+      timeoutMs: 45_000,
+    }
+  );
+
+  const content = res.choices?.[0]?.message?.content;
+  const byId = new Map<string, EnrichDecision>();
+  if (!content) return byId;
+
+  const parsed = JSON.parse(content) as { results?: EnrichDecision[] };
+  for (const row of parsed.results ?? []) {
+    if (row && typeof row.id === 'string') {
+      byId.set(row.id, row);
+    }
+  }
+  return byId;
+}
+
 export async function enrichSignalsWithLlm(
   items: SignalItem[],
   llm: LlmConfig
@@ -30,86 +86,61 @@ export async function enrichSignalsWithLlm(
   }
 
   const pending = items
-    .filter((item) => !item.titleZh)
+    .filter((item) => !item.summaryZh)
     .slice(0, Math.max(1, llm.maxPerRefresh));
 
   if (pending.length === 0) {
     return { items, enrichedCount: 0, skippedReason: 'already enriched' };
   }
 
-  const payload = pending.map((item) => ({
-    id: item.id,
-    source: item.sourceLabel,
-    title: item.title,
-    summary: item.summary ?? '',
-  }));
-
-  const systemPrompt = [
-    'You are an editorial desk curator for a minimalist pitch-black AI desktop ticker.',
-    'For each item, produce concise Simplified Chinese copy:',
-    '- keep: boolean (false only for obvious spam, promo fluff, or zero-substance chatter)',
-    '- titleZh: crisp 12-34 Chinese chars headline preserving model/product/author names in English',
-    '- summaryZh: optional 0-48 Chinese chars single-line technical nuance (empty string if titleZh is sufficient)',
-    'Return strict JSON object: {"results": [{"id": "...", "keep": true, "titleZh": "...", "summaryZh": "..."}]}',
-  ].join('\n');
-
-  try {
-    const endpoint = `${llm.baseUrl.replace(/\/$/, '')}/chat/completions`;
-    const res = await postJson<ChatCompletionResponse>(
-      endpoint,
-      {
-        model: llm.model,
-        temperature: 0.2,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: JSON.stringify(payload) },
-        ],
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-        },
-        timeoutMs: 30_000,
-      }
-    );
-
-    const content = res.choices?.[0]?.message?.content;
-    if (!content) return { items, enrichedCount: 0, skippedReason: 'empty response' };
-
-    const parsed = JSON.parse(content) as { results?: EnrichDecision[] };
-    const byId = new Map<string, EnrichDecision>();
-    for (const row of parsed.results ?? []) {
-      if (row && typeof row.id === 'string') {
-        byId.set(row.id, row);
-      }
-    }
-
-    let enrichedCount = 0;
-    const filtered: SignalItem[] = [];
-    for (const item of items) {
-      const dec = byId.get(item.id);
-      if (!dec) {
-        filtered.push(item);
-        continue;
-      }
-      if (llm.filterNoise && dec.keep === false) {
-        continue;
-      }
-      const next: SignalItem = { ...item };
-      if (dec.titleZh && dec.titleZh.trim()) {
-        next.titleZh = dec.titleZh.trim();
-        enrichedCount++;
-      }
-      if (dec.summaryZh && dec.summaryZh.trim()) {
-        next.summaryZh = dec.summaryZh.trim();
-      }
-      filtered.push(next);
-    }
-
-    return { items: filtered, enrichedCount };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return { items, enrichedCount: 0, skippedReason: `error: ${msg}` };
+  const batches: SignalItem[][] = [];
+  for (let i = 0; i < pending.length; i += BATCH_SIZE) {
+    batches.push(pending.slice(i, i + BATCH_SIZE));
   }
+
+  const mergedDecisions = new Map<string, EnrichDecision>();
+  const errors: string[] = [];
+
+  // Process up to 2 batches concurrently for fast initial fill
+  for (let i = 0; i < batches.length; i += 2) {
+    const slice = batches.slice(i, i + 2);
+    const settled = await Promise.allSettled(slice.map((b) => enrichBatch(b, llm, apiKey)));
+    for (const r of settled) {
+      if (r.status === 'fulfilled') {
+        for (const [k, v] of r.value.entries()) {
+          mergedDecisions.set(k, v);
+        }
+      } else {
+        errors.push(r.reason instanceof Error ? r.reason.message : String(r.reason));
+      }
+    }
+  }
+
+  let enrichedCount = 0;
+  const filtered: SignalItem[] = [];
+  for (const item of items) {
+    const dec = mergedDecisions.get(item.id);
+    if (!dec) {
+      filtered.push(item);
+      continue;
+    }
+    if (llm.filterNoise && dec.keep === false) {
+      continue;
+    }
+    const next: SignalItem = { ...item };
+    if (dec.titleZh && dec.titleZh.trim()) {
+      next.titleZh = dec.titleZh.trim();
+    }
+    if (dec.summaryZh && dec.summaryZh.trim()) {
+      next.summaryZh = dec.summaryZh.trim();
+      enrichedCount++;
+    }
+    filtered.push(next);
+  }
+
+  return {
+    items: filtered,
+    enrichedCount,
+    skippedReason: errors.length > 0 ? `partial error: ${errors[0]}` : undefined,
+  };
 }

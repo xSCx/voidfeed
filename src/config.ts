@@ -138,7 +138,7 @@ export function getDefaultConfig(): VoidfeedConfig {
       baseUrl: 'https://api.openai.com/v1',
       apiKeyEnv: 'VOIDFEED_LLM_API_KEY',
       model: 'gpt-4o-mini',
-      maxPerRefresh: 12,
+      maxPerRefresh: 48,
       filterNoise: true,
     },
     sources: DEFAULT_SOURCES,

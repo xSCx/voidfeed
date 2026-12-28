@@ -33,6 +33,7 @@
     statusClock: document.getElementById('statusClock'),
     statusMeta: document.getElementById('statusMeta'),
     btnMode: document.getElementById('btnMode'),
+    btnLang: document.getElementById('btnLang'),
     btnTheme: document.getElementById('btnTheme'),
     btnPause: document.getElementById('btnPause'),
     btnRefresh: document.getElementById('btnRefresh'),
@@ -60,25 +61,26 @@
   }
 
   function pickCopy(item) {
-    const hasZh = Boolean(item.titleZh);
-    if (state.lang === 'zh' && hasZh) {
+    const hasZhSummary = Boolean(item.summaryZh);
+    const hasZhTitle = Boolean(item.titleZh);
+    if (state.lang === 'zh' && (hasZhTitle || hasZhSummary)) {
       return {
-        primary: item.titleZh,
-        secondary: item.summaryZh || item.summary || '',
-        secondaryIsOriginal: false,
+        primary: item.titleZh || item.summaryZh,
+        secondary: hasZhTitle && hasZhSummary ? item.summaryZh : item.title,
+        subClass: hasZhTitle && hasZhSummary ? 'is-zh-summary' : 'is-original-sub',
       };
     }
-    if (state.lang === 'bilingual' && hasZh) {
+    if (state.lang === 'bilingual' && (hasZhSummary || hasZhTitle)) {
       return {
-        primary: item.titleZh,
-        secondary: item.title,
-        secondaryIsOriginal: true,
+        primary: item.title,
+        secondary: item.summaryZh || item.titleZh,
+        subClass: 'is-zh-summary',
       };
     }
     return {
       primary: item.title,
       secondary: item.summary || '',
-      secondaryIsOriginal: false,
+      subClass: '',
     };
   }
 
@@ -95,6 +97,8 @@
 
     els.ambientHud.classList.toggle('is-hidden', !state.showStatusBar);
     els.btnMode.textContent = state.mode === 'stream' ? 'Spotlight' : 'Stream';
+    const langLabels = { bilingual: '双语', zh: '中文', original: 'EN' };
+    els.btnLang.textContent = langLabels[state.lang] || 'EN';
     els.btnTheme.textContent = state.theme === 'editorial' ? 'Terminal' : 'Editorial';
     els.btnPause.textContent = state.paused ? 'Resume' : 'Pause';
   }
@@ -126,7 +130,7 @@
   function renderRowHtml(item) {
     const copy = pickCopy(item);
     const subHtml = copy.secondary
-      ? `<p class="signal-sub ${copy.secondaryIsOriginal ? 'is-original-sub' : ''}">${escapeHtml(copy.secondary)}</p>`
+      ? `<p class="signal-sub ${copy.subClass}">${escapeHtml(copy.secondary)}</p>`
       : '';
     return `
       <a class="signal-row ${item.hot ? 'is-hot' : ''}" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
@@ -301,6 +305,13 @@
     render();
   });
 
+  els.btnLang.addEventListener('click', () => {
+    const order = ['bilingual', 'zh', 'original'];
+    const idx = order.indexOf(state.lang);
+    state.lang = order[(idx + 1) % order.length];
+    render();
+  });
+
   els.btnTheme.addEventListener('click', () => {
     state.theme = state.theme === 'editorial' ? 'terminal' : 'editorial';
     applyDisplayClasses();
@@ -340,6 +351,8 @@
   window.addEventListener('keydown', (e) => {
     if (e.key === 'm' || e.key === 'M') {
       els.btnMode.click();
+    } else if (e.key === 'l' || e.key === 'L') {
+      els.btnLang.click();
     } else if (e.key === 't' || e.key === 'T') {
       els.btnTheme.click();
     } else if (e.key === ' ') {

@@ -23,14 +23,23 @@ fi
 
 mkdir -p "$PLIST_DIR" "$LOG_DIR"
 
-PROXY_ENV_BLOCK=""
+EXTRA_ENV_BLOCK=""
 if [[ -n "${HTTPS_PROXY:-${https_proxy:-}}" ]]; then
   PROXY_VAL="${HTTPS_PROXY:-${https_proxy:-}}"
-  PROXY_ENV_BLOCK="    <key>HTTPS_PROXY</key>
+  EXTRA_ENV_BLOCK="${EXTRA_ENV_BLOCK}    <key>HTTPS_PROXY</key>
     <string>${PROXY_VAL}</string>
     <key>HTTP_PROXY</key>
-    <string>${PROXY_VAL}</string>"
+    <string>${PROXY_VAL}</string>
+"
 fi
+for KEY_NAME in VOIDFEED_LLM_API_KEY DEEPSEEK_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY; do
+  KEY_VAL="${!KEY_NAME:-}"
+  if [[ -n "$KEY_VAL" ]]; then
+    EXTRA_ENV_BLOCK="${EXTRA_ENV_BLOCK}    <key>${KEY_NAME}</key>
+    <string>${KEY_VAL}</string>
+"
+  fi
+done
 
 cat > "$PLIST_PATH" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -53,8 +62,7 @@ cat > "$PLIST_PATH" <<EOF
   <dict>
     <key>PATH</key>
     <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
-${PROXY_ENV_BLOCK}
-  </dict>
+${EXTRA_ENV_BLOCK}  </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
@@ -67,6 +75,7 @@ ${PROXY_ENV_BLOCK}
 </plist>
 EOF
 
+chmod 600 "$PLIST_PATH"
 launchctl bootout "gui/$(id -u)" "$PLIST_PATH" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST_PATH"
 

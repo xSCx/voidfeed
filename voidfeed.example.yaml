@@ -32,14 +32,15 @@ display:
     left: 64
     right: 64
 
-# Optional OpenAI-compatible LLM pass for concise Chinese distillation & noise filtering.
+# Optional OpenAI-compatible LLM pass for concise Chinese one-line summaries & noise filtering.
 # Leave enabled: false for zero-key, zero-cost local operation.
+# Works with OpenAI, DeepSeek (https://api.deepseek.com/v1, deepseek-chat), OpenRouter, or local Ollama.
 llm:
   enabled: false
   baseUrl: https://api.openai.com/v1
   apiKeyEnv: VOIDFEED_LLM_API_KEY
   model: gpt-4o-mini
-  maxPerRefresh: 12
+  maxPerRefresh: 48
   filterNoise: true
 
 sources:

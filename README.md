@@ -74,7 +74,7 @@ http://127.0.0.1:4173/?mode=spotlight&theme=editorial
 http://127.0.0.1:4173/?mode=stream&theme=terminal&status=0
 ```
 
-**Keyboard shortcuts (in Browsing Mode or browser):** `M` toggle mode · `T` toggle theme · `Space` pause/resume · `R` refresh now · `← / →` step spotlight item.
+**Keyboard shortcuts (in Browsing Mode or browser):** `M` toggle mode · `L` cycle bilingual/Chinese/original · `T` toggle theme · `Space` pause/resume · `R` refresh now · `← / →` step spotlight item.
 
 ---
 
@@ -101,16 +101,16 @@ node dist/cli.js init
 
 You can plug in any **RSS / Atom / self-hosted RSSHub X List** or any **third-party X / AI aggregator JSON API** without writing code—see [`voidfeed.example.yaml`](./voidfeed.example.yaml) for ready-to-use templates.
 
-### Optional Chinese Distillation & Noise Filtering (LLM)
+### Optional Chinese One-Line Summary & Noise Filtering (LLM)
 
-In `~/.voidfeed/config.yaml`, enable `llm.enabled: true`, point `baseUrl` / `model` at any OpenAI-compatible endpoint, and export `VOIDFEED_LLM_API_KEY`:
+In `~/.voidfeed/config.yaml`, enable `llm.enabled: true`, point `baseUrl` / `model` at any OpenAI-compatible endpoint (e.g., OpenAI, DeepSeek `https://api.deepseek.com/v1` + `deepseek-chat`, OpenRouter, or Ollama), and export the configured API key env var:
 
 ```bash
 export VOIDFEED_LLM_API_KEY="sk-..."
 node dist/cli.js start
 ```
 
-Distilled summaries are cached locally in `~/.voidfeed/cache.json` so items are never re-processed twice.
+Set `display.lang: bilingual` (original headline + crisp Chinese one-line summary) or `zh` (Chinese headline + summary), or press `L` in the browser to switch live. Distilled summaries are cached locally in `~/.voidfeed/cache.json` so items are never re-processed twice.
 
 ---
 

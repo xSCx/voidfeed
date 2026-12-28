@@ -104,6 +104,11 @@ export class FeedEngine extends EventEmitter {
 
       const enriched = await enrichSignalsWithLlm(ranked, this.config.llm);
       ranked = enriched.items;
+      if (enriched.enrichedCount > 0) {
+        console.log(`[voidfeed] LLM summarized ${enriched.enrichedCount} signals (${this.config.llm.model})`);
+      } else if (this.config.llm.enabled && enriched.skippedReason && enriched.skippedReason !== 'already enriched') {
+        console.warn(`[voidfeed] LLM enrich skipped: ${enriched.skippedReason}`);
+      }
 
       const nextSnapshot: FeedSnapshot = {
         version: this.snapshot.version + 1,
