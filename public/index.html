@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#000000" />
+    <title>voidfeed</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="wallpaper-body mode-stream theme-editorial align-center">
+    <main class="stage" aria-label="AI signal stream">
+      <section class="stream-viewport" id="streamViewport">
+        <div class="stream-track" id="streamTrack"></div>
+      </section>
+
+      <section class="spotlight-stage" id="spotlightStage">
+        <a class="spotlight-card" id="spotlightCard" href="#" target="_blank" rel="noopener noreferrer">
+          <div class="signal-meta" id="spotlightMeta"></div>
+          <h1 class="spotlight-title" id="spotlightTitle"></h1>
+          <p class="spotlight-summary" id="spotlightSummary"></p>
+        </a>
+        <div class="spotlight-progress-wrap">
+          <div class="spotlight-bar"><div class="spotlight-bar-fill" id="spotlightBarFill"></div></div>
+          <span class="spotlight-counter" id="spotlightCounter">01 / 01</span>
+        </div>
+      </section>
+    </main>
+
+    <div class="empty-state" id="emptyState">VOIDFEED · LISTENING FOR SIGNALS</div>
+
+    <aside class="ambient-hud" id="ambientHud">
+      <div class="hud-controls">
+        <button class="hud-btn" id="btnMode" type="button" title="Toggle Stream / Spotlight (M)">Spotlight</button>
+        <button class="hud-btn" id="btnTheme" type="button" title="Toggle Editorial / Terminal (T)">Terminal</button>
+        <button class="hud-btn" id="btnPause" type="button" title="Pause / Resume (Space)">Pause</button>
+        <button class="hud-btn" id="btnRefresh" type="button" title="Refresh sources now (R)">Refresh</button>
+        <a class="hud-btn" href="/archive" target="_blank" rel="noopener noreferrer">Archive ↗</a>
+      </div>
+      <div class="status-line">
+        <span class="status-dot is-live" id="statusDot"></span>
+        <span id="statusClock">--:--</span>
+        <span>·</span>
+        <span id="statusMeta">0 SIGNALS</span>
+      </div>
+    </aside>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,121 @@
+import { ProxyAgent, fetch as undiciFetch, type Dispatcher } from 'undici';
+
+let cachedProxyUrl: string | undefined;
+let cachedDispatcher: Dispatcher | undefined;
+
+function resolveProxyUrl(targetUrl: string): string | undefined {
+  const noProxy = process.env.NO_PROXY || process.env.no_proxy || '';
+  if (noProxy) {
+    try {
+      const host = new URL(targetUrl).hostname.toLowerCase();
+      const bypass = noProxy
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      for (const rule of bypass) {
+        if (rule === '*') return undefined;
+        if (rule.startsWith('.') && host.endsWith(rule)) return undefined;
+        if (host === rule || host.endsWith(`.${rule}`)) return undefined;
+      }
+    } catch {
+      // ignore malformed URL here
+    }
+  }
+
+  const isHttps = targetUrl.startsWith('https://');
+  const candidate = isHttps
+    ? process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy
+    : process.env.HTTP_PROXY || process.env.http_proxy;
+
+  if (!candidate || candidate.startsWith('socks')) {
+    return undefined;
+  }
+  return candidate;
+}
+
+function getDispatcher(targetUrl: string): Dispatcher | undefined {
+  const proxyUrl = resolveProxyUrl(targetUrl);
+  if (!proxyUrl) return undefined;
+  if (proxyUrl !== cachedProxyUrl || !cachedDispatcher) {
+    cachedProxyUrl = proxyUrl;
+    cachedDispatcher = new ProxyAgent(proxyUrl);
+  }
+  return cachedDispatcher;
+}
+
+export interface HttpOptions {
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  retries?: number;
+}
+
+export async function fetchText(url: string, opts: HttpOptions = {}): Promise<string> {
+  const timeoutMs = opts.timeoutMs ?? 15_000;
+  const retries = opts.retries ?? 1;
+
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await undiciFetch(url, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: controller.signal,
+        dispatcher: getDispatcher(url),
+        headers: {
+          'User-Agent': 'voidfeed/0.1 (+https://github.com/xSCx/voidfeed)',
+          Accept: 'application/json, application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
+          ...opts.headers,
+        },
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} ${res.statusText}`);
+      }
+      return await res.text();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+}
+
+export async function fetchJson<T>(url: string, opts: HttpOptions = {}): Promise<T> {
+  const text = await fetchText(url, opts);
+  return JSON.parse(text) as T;
+}
+
+export async function postJson<T>(
+  url: string,
+  body: unknown,
+  opts: HttpOptions = {}
+): Promise<T> {
+  const timeoutMs = opts.timeoutMs ?? 25_000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await undiciFetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      dispatcher: getDispatcher(url),
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'voidfeed/0.1 (+https://github.com/xSCx/voidfeed)',
+        ...opts.headers,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      throw new Error(`HTTP ${res.status}: ${errBody.slice(0, 200)}`);
+    }
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}

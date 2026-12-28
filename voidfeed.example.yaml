@@ -1,0 +1,157 @@
+# voidfeed configuration
+# Copy to ./voidfeed.yaml or ~/.voidfeed/config.yaml to customize.
+
+server:
+  host: 127.0.0.1
+  port: 4173
+
+refresh:
+  intervalMinutes: 15
+  maxItems: 48
+  retentionHours: 168
+  cacheFile: ~/.voidfeed/cache.json
+
+display:
+  # stream: continuous slow upward editorial drift
+  # spotlight: one calm signal at a time with breathing fade
+  mode: stream
+  # editorial | terminal
+  theme: editorial
+  # original | zh | bilingual (zh/bilingual use llm summaries when enabled)
+  lang: original
+  # 0.5 (extra slow) .. 2.0 (faster)
+  speed: 1.0
+  # center | left | right (avoid your macOS desktop icons)
+  alignment: center
+  showStatusBar: true
+  spotlightSeconds: 14
+  # Safe area in pixels to keep clear of macOS menu bar, Dock, and desktop icons
+  safeMargin:
+    top: 56
+    bottom: 84
+    left: 64
+    right: 64
+
+# Optional OpenAI-compatible LLM pass for concise Chinese distillation & noise filtering.
+# Leave enabled: false for zero-key, zero-cost local operation.
+llm:
+  enabled: false
+  baseUrl: https://api.openai.com/v1
+  apiKeyEnv: VOIDFEED_LLM_API_KEY
+  model: gpt-4o-mini
+  maxPerRefresh: 12
+  filterNoise: true
+
+sources:
+  # Curated daily AI Twitter Recap extracted into individual X-linked signals
+  - id: ainews-x
+    type: ainews-twitter
+    label: "X · AINEWS"
+    enabled: true
+    weight: 1.25
+    limit: 16
+    url: https://www.latent.space/feed
+
+  # High-signal Hacker News AI stories (links to x.com are tagged as X · HN)
+  - id: hn-ai
+    type: hackernews
+    label: HN
+    enabled: true
+    weight: 1.15
+    limit: 12
+    minPoints: 70
+    keywords:
+      - ai
+      - llm
+      - agent
+      - claude
+      - openai
+      - anthropic
+      - gemini
+      - deepseek
+      - qwen
+      - gpt
+      - grok
+      - mcp
+      - reasoning
+      - benchmark
+      - inference
+      - vllm
+      - mlx
+      - codex
+
+  # Trending papers upvoted by the AI community & researchers on X
+  - id: hf-papers
+    type: huggingface
+    label: "HF PAPER"
+    enabled: true
+    weight: 1.0
+    limit: 8
+    minPoints: 10
+
+  # Fast daily AI digest headlines
+  - id: tldr-ai
+    type: rss
+    label: "TLDR AI"
+    enabled: true
+    weight: 0.95
+    limit: 6
+    url: https://tldr.tech/api/rss/ai
+
+  # High-signal practical AI engineering notes
+  - id: simon-willison
+    type: rss
+    label: SIMON
+    enabled: true
+    weight: 1.05
+    limit: 6
+    url: https://simonwillison.net/atom/everything/
+    keywords: [ai, llm, claude, openai, gpt, gemini, agent, model, anthropic, qwen, deepseek]
+
+  # Fast-rising AI/Agent repositories from GitHub Trending (zero API rate limits)
+  - id: github-ai
+    type: github
+    label: GITHUB
+    enabled: true
+    weight: 0.95
+    limit: 6
+    minPoints: 50
+    url: https://github.com/trending?since=daily
+
+  # --- Optional / Custom Source Examples (uncomment to enable) ---
+
+  # 1) Official lab blog (RSS)
+  # - id: openai-news
+  #   type: rss
+  #   label: OPENAI
+  #   enabled: true
+  #   limit: 5
+  #   url: https://openai.com/news/rss.xml
+
+  # 2) Self-hosted RSSHub X List (best for live real-time X lists)
+  # - id: my-x-list
+  #   type: rss
+  #   label: "X · LIST"
+  #   enabled: true
+  #   weight: 1.3
+  #   limit: 20
+  #   url: http://127.0.0.1:1200/twitter/list/YOUR_LIST_ID
+
+  # 3) Any third-party X / AI aggregator JSON API (e.g., TwitterAPI.io or curated tracker API)
+  # - id: custom-json-feed
+  #   type: json
+  #   label: "X · RADAR"
+  #   enabled: true
+  #   weight: 1.2
+  #   limit: 15
+  #   url: https://api.example.com/v1/ai-signals
+  #   headers:
+  #     Authorization: "Bearer ${CUSTOM_FEED_API_KEY}"
+  #   jsonMap:
+  #     itemsPath: data.items
+  #     title: title
+  #     summary: summary
+  #     url: url
+  #     author: author.handle
+  #     publishedAt: created_at
+  #     score: engagement_score

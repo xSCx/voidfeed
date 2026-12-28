@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#000000" />
+    <title>voidfeed · archive</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="archive-body theme-editorial">
+    <div class="archive-wrap">
+      <header class="archive-header">
+        <a class="archive-brand" href="/">voidfeed / archive</a>
+        <nav class="archive-links">
+          <a href="/?mode=stream">Stream View</a>
+          <a href="/?mode=spotlight">Spotlight View</a>
+          <button type="button" id="refreshBtn">Refresh Now</button>
+        </nav>
+      </header>
+
+      <section class="archive-toolbar">
+        <input
+          class="archive-search"
+          id="searchInput"
+          type="search"
+          placeholder="Filter signals by keyword, @handle, model, or source…"
+          autocomplete="off"
+        />
+        <div class="archive-pills" id="sourcePills"></div>
+      </section>
+
+      <section class="archive-health" id="healthBar"></section>
+
+      <main class="archive-list" id="archiveList"></main>
+    </div>
+
+    <script>
+      (() => {
+        let allItems = [];
+        let sources = [];
+        let activeSource = 'all';
+        let query = '';
+
+        const listEl = document.getElementById('archiveList');
+        const pillsEl = document.getElementById('sourcePills');
+        const healthEl = document.getElementById('healthBar');
+        const searchEl = document.getElementById('searchInput');
+        const refreshBtn = document.getElementById('refreshBtn');
+
+        function esc(s) {
+          return String(s ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+        }
+
+        function relTime(iso) {
+          if (!iso) return '';
+          const diffSec = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000));
+          if (diffSec < 60) return 'NOW';
+          const mins = Math.floor(diffSec / 60);
+          if (mins < 60) return `${mins}m ago`;
+          const hours = Math.floor(mins / 60);
+          if (hours < 24) return `${hours}h ago`;
+          return `${Math.floor(hours / 24)}d ago`;
+        }
+
+        function renderPills() {
+          const labels = ['all', ...new Set(allItems.map((i) => i.sourceLabel))];
+          pillsEl.innerHTML = labels
+            .map((label) => {
+              const active = activeSource === label ? 'is-active' : '';
+              return `<button type="button" class="pill ${active}" data-src="${esc(label)}">${esc(label)}</button>`;
+            })
+            .join('');
+          pillsEl.querySelectorAll('.pill').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              activeSource = btn.dataset.src;
+              renderPills();
+              renderList();
+            });
+          });
+        }
+
+        function renderHealth() {
+          if (!sources.length) {
+            healthEl.innerHTML = '<span>No refresh telemetry yet</span>';
+            return;
+          }
+          healthEl.innerHTML = sources
+            .map(
+              (s) =>
+                `<span class="health-chip ${s.ok ? '' : 'is-err'}"><span class="dot"></span>${esc(s.label)} · ${s.ok ? `${s.count} (${s.durationMs}ms)` : esc(s.error || 'err')}</span>`
+            )
+            .join('');
+        }
+
+        function renderList() {
+          const filtered = allItems.filter((item) => {
+            if (activeSource !== 'all' && item.sourceLabel !== activeSource) return false;
+            if (!query) return true;
+            const hay = `${item.title} ${item.summary || ''} ${item.titleZh || ''} ${item.author || ''} ${item.sourceLabel} ${(item.tags || []).join(' ')}`.toLowerCase();
+            return hay.includes(query);
+          });
+
+          if (!filtered.length) {
+            listEl.innerHTML = '<div style="padding:40px 0;font-family:var(--font-mono);font-size:12px;color:var(--text-faint);">NO MATCHING SIGNALS</div>';
+            return;
+          }
+
+          listEl.innerHTML = filtered
+            .map((item) => {
+              const also = item.alsoOn && item.alsoOn.length ? `<span class="signal-also">+${esc(item.alsoOn.join(' · '))}</span>` : '';
+              const author = item.author ? `<span class="signal-sep">·</span><span class="signal-author">${esc(item.author)}</span>` : '';
+              const discuss = item.discussionUrl && item.discussionUrl !== item.url
+                ? `<a href="${esc(item.discussionUrl)}" target="_blank" rel="noopener noreferrer">Discussion ↗</a>`
+                : '';
+              const zh = item.titleZh ? `<p class="signal-sub" style="color:var(--text-primary);margin-top:6px;">${esc(item.titleZh)}</p>` : '';
+              const sub = item.summary ? `<p class="signal-sub">${esc(item.summary)}</p>` : '';
+              return `
+                <article class="archive-item ${item.hot ? 'is-hot' : ''}">
+                  <div class="signal-meta">
+                    <span class="signal-source">${esc(item.sourceLabel)}</span>
+                    ${also}
+                    ${author}
+                    <span class="signal-sep">·</span>
+                    <span>${esc(relTime(item.publishedAt))}</span>
+                  </div>
+                  <a class="signal-title" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.title)}</a>
+                  ${zh}
+                  ${sub}
+                  <div class="archive-item-actions">
+                    <a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Open Source ↗</a>
+                    ${discuss}
+                  </div>
+                </article>
+              `;
+            })
+            .join('');
+        }
+
+        async function load() {
+          const res = await fetch('/api/feed', { cache: 'no-store' });
+          const data = await res.json();
+          allItems = data.items || [];
+          sources = data.sources || [];
+          renderPills();
+          renderHealth();
+          renderList();
+        }
+
+        searchEl.addEventListener('input', (e) => {
+          query = e.target.value.trim().toLowerCase();
+          renderList();
+        });
+
+        refreshBtn.addEventListener('click', async () => {
+          refreshBtn.textContent = 'Syncing…';
+          try {
+            await fetch('/api/refresh', { method: 'POST' });
+            await load();
+          } finally {
+            refreshBtn.textContent = 'Refresh Now';
+          }
+        });
+
+        void load();
+      })();
+    </script>
+  </body>
+</html>
