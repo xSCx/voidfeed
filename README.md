@@ -6,9 +6,9 @@
 
 `voidfeed` turns your desktop into a calm, pure-black (`#000000`) editorial stream of high-signal AI updates—curated X/Twitter recaps, frontier papers, Hacker News engineering threads, and fast-rising AI GitHub repos—without card clutter, avatars, engagement bait, or X scraping fragility.
 
-| Stream Mode (Continuous Slow Drift) | Spotlight Mode (Single-Item Breathing) |
+| Board Mode (Calm Static Page · Default) | Spotlight Mode (Single-Item Breathing) |
 | --- | --- |
-| ![voidfeed stream preview](./docs/preview-stream.png) | ![voidfeed spotlight preview](./docs/preview-spotlight.png) |
+| ![voidfeed board preview](./docs/preview-board.png) | ![voidfeed spotlight preview](./docs/preview-spotlight.png) |
 
 ---
 
@@ -17,7 +17,8 @@
 - **Quiet Tech / Ambient First** — Pure `#000000` canvas, muted monochrome typography, smooth top/bottom void fade masks, zero cards or borders. Only cross-source breaking signals earn a subtle amber dot (`●`).
 - **Curated Signal over Raw Firehose** — Instead of fighting X anti-scraping for noisy timelines, `voidfeed` pulls from high-signal curators (including extracting individual `x.com` links from Latent Space's daily **AI Twitter Recap**), deduplicates across sources, and boosts multi-source consensus.
 - **Zero-Key Out of the Box** — Runs locally with zero paid API keys. Optionally enable any OpenAI-compatible model to distill headlines into crisp Chinese and filter low-substance chatter.
-- **Plash Native** — GPU-composited pure CSS drift (`~0%` CPU), hover-to-pause & click-through in Plash Browsing Mode, configurable safe margins for macOS Menu Bar & Dock, plus a local `/archive` page so you never lose a signal that drifted past.
+- **Calm Static Page by Default (`board`)** — Instead of restless text scrolling out of reach, `voidfeed` displays a still, full-height page of 5 signals that quietly rotates on a gentle schedule (e.g. every 45s) and pauses on hover. Hover any item to dismiss (`×`) what you've read (persisted locally), or hover the bottom-right corner to step to the next batch.
+- **Plash Native** — Zero visual chrome until you hover in Plash Browsing Mode, configurable safe margins for macOS Menu Bar & Dock, muted darkroom post thumbnails, plus a local `/archive` page to search history or restore dismissed items.
 
 ---
 
@@ -58,7 +59,9 @@ Override layout per Plash wallpaper directly via query string:
 
 | Parameter | Values | Default | Notes |
 | --- | --- | --- | --- |
-| `mode` | `stream`, `spotlight` | `stream` | Continuous slow upward drift vs. calm single-item breathing rotation |
+| `mode` | `board`, `spotlight`, `stream` | `board` | Calm static page with periodic rotation, single-item focus, or slow continuous drift |
+| `size` | `2` – `10` | `5` | Number of signals shown per page (`board` mode) |
+| `rotate` | `0` or seconds | `45` | Auto-advance interval in `board` mode (`0` = manual batch switching only) |
 | `theme` | `editorial`, `terminal` | `editorial` | Refined monochrome editorial vs. full-monospace hacker look |
 | `lang` | `original`, `zh`, `bilingual` | `original` | `zh` renders Chinese headline + summary; `bilingual` adds faint original title |
 | `images` | `1`, `0` | `1` | Show/hide muted editorial thumbnails for posts that carry real images |
@@ -70,12 +73,13 @@ Override layout per Plash wallpaper directly via query string:
 Example URLs:
 
 ```text
-http://127.0.0.1:4173/?mode=stream&align=left&speed=0.85
+http://127.0.0.1:4173/?mode=board&size=5&rotate=60
+http://127.0.0.1:4173/?mode=board&rotate=0&align=left
 http://127.0.0.1:4173/?mode=spotlight&theme=editorial
 http://127.0.0.1:4173/?mode=stream&theme=terminal&status=0
 ```
 
-**Keyboard shortcuts (in Browsing Mode or browser):** `M` toggle mode · `L` cycle Chinese/bilingual/original · `I` toggle thumbnails · `T` toggle theme · `Space` pause/resume · `R` refresh now · `← / →` step spotlight item.
+**Keyboard shortcuts (in Browsing Mode or browser):** `→ / N` next batch · `←` previous batch · `X` dismiss current batch/item · `Space` pause/resume · `M` cycle mode · `L` cycle Chinese/bilingual/original · `I` toggle thumbnails · `T` toggle theme · `R` refresh now.
 
 ---
 

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
+import { getDefaultConfig } from '../src/config.js';
 import { dedupeAndRank } from '../src/pipeline/dedupe.js';
+import { FeedEngine } from '../src/pipeline/engine.js';
 import type { SignalItem } from '../src/types.js';
 
 function makeItem(overrides: Partial<SignalItem>): SignalItem {
@@ -74,4 +79,41 @@ test('dedupeAndRank does not attach redundant alsoOn for same-source merges and 
   assert.ok(mergedHn);
   assert.equal(mergedHn.sourceLabel, 'X · HN');
   assert.equal(mergedHn.alsoOn, undefined);
+});
+
+test('FeedEngine persists dismiss and restore state across restarts', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'voidfeed-test-'));
+  try {
+    const cacheFile = path.join(tmpDir, 'cache.json');
+    fs.writeFileSync(
+      cacheFile,
+      JSON.stringify({
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        sources: [],
+        items: [
+          makeItem({ id: 'a1', title: 'Signal One', url: 'https://example.com/1' }),
+          makeItem({ id: 'a2', title: 'Signal Two', url: 'https://example.com/2' }),
+        ],
+      })
+    );
+    const cfg = getDefaultConfig();
+    cfg.refresh.cacheFile = cacheFile;
+
+    const engine1 = new FeedEngine(cfg);
+    assert.equal(engine1.getVisibleItems().length, 2);
+    assert.equal(engine1.dismiss(['a1']), 1);
+    assert.equal(engine1.getVisibleItems().length, 1);
+
+    // Reload a fresh engine to verify persistence
+    const engine2 = new FeedEngine(cfg);
+    assert.equal(engine2.getVisibleItems().length, 1);
+    assert.equal(engine2.getVisibleItems()[0].id, 'a2');
+    assert.equal(engine2.getDismissedCount(), 1);
+
+    assert.equal(engine2.restore(['a1']), 1);
+    assert.equal(engine2.getVisibleItems().length, 2);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

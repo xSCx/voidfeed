@@ -6,7 +6,7 @@ export type SourceKind =
   | 'rss'
   | 'json';
 
-export type DisplayMode = 'stream' | 'spotlight';
+export type DisplayMode = 'board' | 'stream' | 'spotlight';
 export type DisplayTheme = 'editorial' | 'terminal';
 export type DisplayLang = 'original' | 'zh' | 'bilingual';
 export type DisplayAlign = 'center' | 'left' | 'right';
@@ -68,6 +68,8 @@ export interface DisplayConfig {
   theme: DisplayTheme;
   lang: DisplayLang;
   speed: number;
+  pageSize: number;
+  rotateSeconds: number;
   alignment: DisplayAlign;
   showStatusBar: boolean;
   showImages: boolean;

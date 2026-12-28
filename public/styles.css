@@ -75,11 +75,58 @@ body.align-right .stage {
   justify-content: flex-end;
 }
 
-/* ---------- Stream Mode (Continuous Slow Upward Drift) ---------- */
+/* ---------- Mode Visibility ---------- */
+
+.board-stage,
+.stream-viewport,
+.spotlight-stage {
+  display: none;
+}
+
+body.mode-board .board-stage {
+  display: flex;
+}
+
+body.mode-stream .stream-viewport {
+  display: block;
+}
+
+body.mode-spotlight .spotlight-stage {
+  display: flex;
+}
+
+/* ---------- Board Mode (Calm Static Page + Periodic Rotation) ---------- */
+
+.board-stage {
+  width: min(690px, 100%);
+  height: 100%;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.board-list {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition: opacity 0.34s ease, transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.board-list.is-switching {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0);
+}
+
+.board-list .signal-row:last-child {
+  border-bottom: none;
+}
+
+/* ---------- Stream Mode (Optional Continuous Slow Upward Drift) ---------- */
 
 .stream-viewport {
   position: relative;
-  width: min(680px, 100%);
+  width: min(690px, 100%);
   height: 100%;
   overflow: hidden;
   -webkit-mask-image: linear-gradient(
@@ -134,16 +181,62 @@ body.is-paused .stream-track {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 22px;
-  padding: 24px 0 24px 18px;
+  gap: 18px;
+  padding: 20px 0 20px 18px;
   border-bottom: 1px solid var(--hairline);
-  transition: opacity 0.35s ease, color 0.35s ease;
+  transition: opacity 0.24s ease, transform 0.24s ease;
+}
+
+.signal-row.is-dismissing {
+  opacity: 0;
+  transform: translate3d(-8px, 0, 0);
+}
+
+.signal-link {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
   cursor: pointer;
 }
 
 .signal-main {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.signal-dismiss {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  margin-top: -2px;
+  margin-right: -4px;
+  border: none;
+  background: transparent;
+  color: rgba(160, 160, 160, 0.55);
+  font-family: var(--font-mono);
+  font-size: 16px;
+  line-height: 1;
+  border-radius: 3px;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, color 0.2s ease, background 0.2s ease;
+}
+
+.signal-row:hover .signal-dismiss,
+.signal-row:focus-within .signal-dismiss,
+.spotlight-card:hover .spotlight-dismiss,
+.spotlight-card:focus-within .spotlight-dismiss {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.signal-dismiss:hover {
+  color: var(--text-hover);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .signal-thumb-wrap {
@@ -175,7 +268,7 @@ body.is-paused .stream-track {
   content: "";
   position: absolute;
   left: 0;
-  top: 30px;
+  top: 26px;
   width: 4px;
   height: 4px;
   border-radius: 50%;
@@ -187,7 +280,7 @@ body.is-paused .stream-track {
   width: 5px;
   height: 5px;
   left: -0.5px;
-  top: 29.5px;
+  top: 25.5px;
   background: var(--accent);
   box-shadow: 0 0 8px var(--accent-glow);
 }
@@ -311,7 +404,6 @@ body.theme-terminal .signal-sub {
 /* ---------- Spotlight Mode (Calm Single-Item Breathing Drift) ---------- */
 
 .spotlight-stage {
-  display: none;
   width: min(740px, 100%);
   height: 100%;
   flex-direction: column;
@@ -320,12 +412,20 @@ body.theme-terminal .signal-sub {
   padding: 0 12px;
 }
 
-body.mode-spotlight .stream-viewport {
-  display: none;
+.spotlight-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
 }
 
-body.mode-spotlight .spotlight-stage {
-  display: flex;
+.spotlight-top-row .signal-meta {
+  margin-bottom: 0;
+}
+
+.spotlight-link {
+  display: block;
 }
 
 .spotlight-card {
@@ -333,9 +433,8 @@ body.mode-spotlight .spotlight-stage {
   width: 100%;
   opacity: 0;
   transform: translate3d(0, 14px, 0);
-  transition: opacity 1.3s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 1.3s cubic-bezier(0.22, 1, 0.36, 1);
-  cursor: pointer;
+  transition: opacity 1.1s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 1.1s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .spotlight-card.is-visible {
@@ -468,18 +567,55 @@ body.theme-terminal .spotlight-title {
   position: fixed;
   inset: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 16px;
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--text-faint);
-  pointer-events: none;
 }
 
 .empty-state.is-hidden {
   display: none;
+}
+
+.empty-actions {
+  display: none;
+  gap: 10px;
+}
+
+.empty-actions.is-visible {
+  display: flex;
+}
+
+.hud-btn.is-primary {
+  color: rgba(222, 222, 222, 0.88);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.board-timer-bar {
+  display: none;
+  width: 40px;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  position: relative;
+}
+
+body.mode-board .board-timer-bar.is-active {
+  display: inline-block;
+}
+
+.board-timer-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  background: rgba(255, 255, 255, 0.38);
 }
 
 /* ---------- Ambient Status Corner & Hover HUD ---------- */
@@ -737,6 +873,28 @@ body.archive-body {
   font-size: 10.5px;
   letter-spacing: 0.06em;
   color: var(--text-faint);
+}
+
+.archive-item.is-dismissed {
+  opacity: 0.42;
+}
+
+.archive-item.is-dismissed:hover {
+  opacity: 0.8;
+}
+
+.archive-item-actions button {
+  background: none;
+  border: none;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.archive-item-actions button:hover {
+  color: var(--text-primary);
 }
 
 .archive-item-actions a:hover {

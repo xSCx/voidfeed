@@ -6,9 +6,9 @@
 
 `voidfeed` 把你的 Mac 桌面变成一块安静克制的纯黑（`#000000`）信息流画布：自动聚合高信噪比 AI 推特精华、前沿论文、Hacker News 硬核讨论与新锐 AI 开源项目，无卡片边框、无头像、无点赞噪音，余光扫过不打扰，切回桌面即刻吸收高密度信号。
 
-| Stream 模式（单栏匀速缓升） | Spotlight 模式（大留白呼吸单条） |
+| Board 模式（默认 · 静置分页与阶段性换批） | Spotlight 模式（大留白呼吸单条） |
 | --- | --- |
-| ![voidfeed stream 预览](./docs/preview-stream.png) | ![voidfeed spotlight 预览](./docs/preview-spotlight.png) |
+| ![voidfeed board 预览](./docs/preview-board.png) | ![voidfeed spotlight 预览](./docs/preview-spotlight.png) |
 
 ---
 
@@ -19,9 +19,9 @@
   - 内置拆解 Latent Space 每日 `[AINews]` 中的 **AI Twitter Recap**，把推特 AI 圈精华拆成带 `@handle` 与原推 `x.com` 链接的独立信号；
   - 混合 Hacker News 高分 AI 帖（识别 `x.com` 爆款推文自动标记 `X · HN`）、Hugging Face Daily Papers、TLDR AI、Simon Willison 与 GitHub 新锐 AI 仓库增速雷达；
   - 支持零代码通过 YAML 扩展任意 **RSS / 自建 RSSHub 推特 List / 第三方 X 或 AI 聚合 JSON API**。
-- **双模式动效 & 零耗电**：
-  - `stream`（默认）：单栏匀速缓升，纯 CSS GPU 合成层动画，CPU 占用近乎为 0；
-  - `spotlight`：全屏大留白单条呼吸轮播，偏装置艺术感。
+- **克制交互 · 静置分页不乱飘**：
+  - `board`（默认）：一屏静置呈现 5 条完整信号，无持续滚动焦虑；按设定周期（默认 45s，可设 `0` 为纯手动）静默淡出换批，鼠标移入自动暂停。平时画面零按钮，仅在悬停某条时轻轻浮现 `×` 点掉已看（本地持久记忆并自动补新），悬停右下角可一键「换一批」或「本批已看」；
+  - 同时也保留 `spotlight`（单条大留白呼吸轮播）与 `stream`（连续缓升流）随时切换。
 - **零 Key 开箱即用 + 可选中文提炼**：不配任何付费 API 也能离线缓存稳跑；需要中文扫读时，配置任意 OpenAI-compatible 模型即可在后台异步提炼极简中文并自动过滤水帖。
 - **配套 `/archive` 历史回溯页**：防止“刚飘过去一条好内容没看清”，随时在浏览器里按关键词和来源回翻过去 7 天的全部信号。
 
@@ -63,17 +63,17 @@ http://127.0.0.1:4173/archive
 可以直接在 Plash 里添加多条不同风格的 URL：
 
 ```text
-# 居左避开桌面右侧图标，流速更慢
-http://127.0.0.1:4173/?mode=stream&align=left&speed=0.8
+# 静置分页，每 60 秒自动换一批，居左避开右侧桌面图标
+http://127.0.0.1:4173/?mode=board&size=5&rotate=60&align=left
+
+# 纯手动换一批（不自动翻页）
+http://127.0.0.1:4173/?mode=board&rotate=0
 
 # 大留白单条呼吸浮现模式
 http://127.0.0.1:4173/?mode=spotlight&theme=editorial
-
-# 极客全等宽终端风，隐藏右下角状态微标
-http://127.0.0.1:4173/?mode=stream&theme=terminal&status=0
 ```
 
-支持参数：`mode=stream|spotlight`、`theme=editorial|terminal`、`lang=zh|bilingual|original`、`images=1|0`、`align=center|left|right`、`speed=0.5..2.0`、`seconds=14`、`status=1|0`；在浏览器或 Plash 浏览模式下也可直接按键盘 `M` 切模式、`L` 切中文/双语/原文、`I` 开关配图、`T` 切主题、`Space` 暂停。
+支持参数：`mode=board|spotlight|stream`、`size=5`、`rotate=45`（0 为纯手动）、`theme=editorial|terminal`、`lang=zh|bilingual|original`、`images=1|0`、`align=center|left|right`、`status=1|0`；快捷键：`→ / N` 换一批、`←` 上一批、`X` 标本批已看、`Space` 暂停、`M` 切模式、`L` 切语言、`I` 开关配图。
 
 ---
 

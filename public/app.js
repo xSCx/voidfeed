@@ -3,27 +3,40 @@
 
   const state = {
     items: [],
+    totalCount: 0,
+    dismissedCount: 0,
     updatedAt: null,
-    mode: 'stream',
+    mode: 'board',
     theme: 'editorial',
-    lang: 'original',
+    lang: 'zh',
     align: 'center',
     speed: 1.0,
+    pageSize: 5,
+    rotateSeconds: 45,
     spotlightSeconds: 14,
     showStatusBar: true,
     showImages: true,
     paused: false,
+    boardPage: 0,
+    boardHover: false,
+    boardTimer: null,
     spotlightIndex: 0,
-    spotlightTimer: null,
     spotlightHover: false,
+    spotlightTimer: null,
     safeMargin: { top: 56, bottom: 84, left: 64, right: 64 },
   };
 
   const els = {
+    boardStage: document.getElementById('boardStage'),
+    boardList: document.getElementById('boardList'),
+    boardTimerBar: document.getElementById('boardTimerBar'),
+    boardTimerFill: document.getElementById('boardTimerFill'),
     streamViewport: document.getElementById('streamViewport'),
     streamTrack: document.getElementById('streamTrack'),
     spotlightStage: document.getElementById('spotlightStage'),
     spotlightCard: document.getElementById('spotlightCard'),
+    spotlightLink: document.getElementById('spotlightLink'),
+    spotlightDismiss: document.getElementById('spotlightDismiss'),
     spotlightMeta: document.getElementById('spotlightMeta'),
     spotlightTitle: document.getElementById('spotlightTitle'),
     spotlightSummary: document.getElementById('spotlightSummary'),
@@ -33,15 +46,19 @@
     spotlightBarFill: document.getElementById('spotlightBarFill'),
     spotlightCounter: document.getElementById('spotlightCounter'),
     emptyState: document.getElementById('emptyState'),
+    emptyLabel: document.getElementById('emptyLabel'),
+    emptyActions: document.getElementById('emptyActions'),
+    btnEmptyRefresh: document.getElementById('btnEmptyRefresh'),
+    btnEmptyRestore: document.getElementById('btnEmptyRestore'),
     ambientHud: document.getElementById('ambientHud'),
     statusClock: document.getElementById('statusClock'),
     statusMeta: document.getElementById('statusMeta'),
+    btnNextBatch: document.getElementById('btnNextBatch'),
+    btnDismissBatch: document.getElementById('btnDismissBatch'),
+    btnPause: document.getElementById('btnPause'),
     btnMode: document.getElementById('btnMode'),
     btnLang: document.getElementById('btnLang'),
     btnImages: document.getElementById('btnImages'),
-    btnTheme: document.getElementById('btnTheme'),
-    btnPause: document.getElementById('btnPause'),
-    btnRefresh: document.getElementById('btnRefresh'),
   };
 
   function escapeHtml(str) {
@@ -63,6 +80,10 @@
     if (hours < 24) return `${hours}H`;
     const days = Math.floor(hours / 24);
     return `${days}D`;
+  }
+
+  function proxyImageUrl(raw) {
+    return `/api/image?url=${encodeURIComponent(raw)}`;
   }
 
   function pickCopy(item) {
@@ -92,12 +113,37 @@
     };
   }
 
-  function proxyImageUrl(raw) {
-    return `/api/image?url=${encodeURIComponent(raw)}`;
+  function effectivePageSize() {
+    const h = window.innerHeight;
+    if (h < 680) return Math.min(state.pageSize, 3);
+    if (h < 820) return Math.min(state.pageSize, 4);
+    return state.pageSize;
+  }
+
+  function totalBoardPages() {
+    const size = Math.max(1, effectivePageSize());
+    return Math.max(1, Math.ceil(state.items.length / size));
+  }
+
+  function currentBoardItems() {
+    const size = Math.max(1, effectivePageSize());
+    const pages = totalBoardPages();
+    state.boardPage = ((state.boardPage % pages) + pages) % pages;
+    const start = state.boardPage * size;
+    return state.items.slice(start, start + size);
   }
 
   function applyDisplayClasses() {
-    document.body.classList.remove('mode-stream', 'mode-spotlight', 'theme-editorial', 'theme-terminal', 'align-center', 'align-left', 'align-right');
+    document.body.classList.remove(
+      'mode-board',
+      'mode-stream',
+      'mode-spotlight',
+      'theme-editorial',
+      'theme-terminal',
+      'align-center',
+      'align-left',
+      'align-right'
+    );
     document.body.classList.add(`mode-${state.mode}`, `theme-${state.theme}`, `align-${state.align}`);
     document.body.classList.toggle('is-paused', state.paused);
 
@@ -108,12 +154,18 @@
     rootStyle.setProperty('--safe-right', `${state.safeMargin.right}px`);
 
     els.ambientHud.classList.toggle('is-hidden', !state.showStatusBar);
-    els.btnMode.textContent = state.mode === 'stream' ? 'Spotlight' : 'Stream';
+
+    const modeLabels = { board: '分页', spotlight: '单条', stream: '滚动' };
     const langLabels = { zh: '中文', bilingual: '双语', original: 'EN' };
-    els.btnLang.textContent = langLabels[state.lang] || 'EN';
-    els.btnImages.textContent = state.showImages ? 'Img: On' : 'Img: Off';
-    els.btnTheme.textContent = state.theme === 'editorial' ? 'Terminal' : 'Editorial';
-    els.btnPause.textContent = state.paused ? 'Resume' : 'Pause';
+    els.btnMode.textContent = modeLabels[state.mode] || '分页';
+    els.btnLang.textContent = langLabels[state.lang] || '中文';
+    els.btnImages.textContent = state.showImages ? '配图:开' : '配图:关';
+    els.btnPause.textContent = state.paused ? '继续' : '暂停';
+
+    const showBatchControls = state.mode === 'board' || state.mode === 'spotlight';
+    els.btnNextBatch.style.display = showBatchControls ? 'inline-block' : 'none';
+    els.btnNextBatch.textContent = state.mode === 'spotlight' ? '下一条' : '换一批';
+    els.btnDismissBatch.style.display = state.mode === 'board' ? 'inline-block' : 'none';
   }
 
   function buildMetaHtml(item, includeDot) {
@@ -153,38 +205,127 @@
         ? `<div class="signal-thumb-wrap"><img class="signal-thumb" src="${escapeHtml(proxyImageUrl(item.imageUrl))}" alt="" /></div>`
         : '';
     return `
-      <a class="signal-row ${item.hot ? 'is-hot' : ''}" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
-        <div class="signal-main">
-          <div class="signal-meta">${buildMetaHtml(item, false)}</div>
-          <h2 class="signal-title">${escapeHtml(copy.primary)}</h2>
-          ${subHtml}
-          ${origHtml}
-        </div>
-        ${imgHtml}
-      </a>
+      <article class="signal-row ${item.hot ? 'is-hot' : ''}" data-id="${escapeHtml(item.id)}">
+        <a class="signal-link" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
+          <div class="signal-main">
+            <div class="signal-meta">${buildMetaHtml(item, false)}</div>
+            <h2 class="signal-title">${escapeHtml(copy.primary)}</h2>
+            ${subHtml}
+            ${origHtml}
+          </div>
+          ${imgHtml}
+        </a>
+        <button class="signal-dismiss" type="button" data-dismiss="${escapeHtml(item.id)}" title="标为已看" aria-label="Mark as read">×</button>
+      </article>
     `;
   }
 
-  function wireThumbFallbacks(container) {
+  function wireRowInteractions(container) {
     container.querySelectorAll('img.signal-thumb').forEach((img) => {
       const wrap = img.closest('.signal-thumb-wrap');
       const hide = () => {
         if (wrap) wrap.remove();
       };
-      const onLoaded = () => {
-        if (img.naturalWidth < 110 || img.naturalHeight < 70) {
-          hide();
-        } else if (wrap) {
-          wrap.classList.add('is-loaded');
-        }
-      };
       img.addEventListener('error', hide, { once: true });
-      img.addEventListener('load', onLoaded, { once: true });
-      if (img.complete && img.naturalWidth > 0) {
-        onLoaded();
-      }
+      img.addEventListener(
+        'load',
+        () => {
+          if (img.naturalWidth < 110 || img.naturalHeight < 70) hide();
+        },
+        { once: true }
+      );
+    });
+
+    container.querySelectorAll('button[data-dismiss]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const id = btn.dataset.dismiss;
+        const row = btn.closest('.signal-row');
+        if (!id) return;
+        if (row) row.classList.add('is-dismissing');
+        setTimeout(() => {
+          void dismissIds([id]);
+        }, 180);
+      });
     });
   }
+
+  /* ---------- Board Mode ---------- */
+
+  function clearBoardTimer() {
+    if (state.boardTimer) {
+      clearTimeout(state.boardTimer);
+      state.boardTimer = null;
+    }
+  }
+
+  function startBoardCountdown() {
+    clearBoardTimer();
+    const canAutoRotate =
+      state.mode === 'board' &&
+      state.rotateSeconds > 0 &&
+      totalBoardPages() > 1 &&
+      !state.paused &&
+      !state.boardHover;
+
+    els.boardTimerBar.classList.toggle('is-active', state.rotateSeconds > 0 && totalBoardPages() > 1);
+    els.boardTimerFill.style.transition = 'none';
+    els.boardTimerFill.style.width = '0%';
+
+    if (!canAutoRotate) return;
+
+    const ms = Math.max(8, state.rotateSeconds) * 1000;
+    requestAnimationFrame(() => {
+      els.boardTimerFill.style.transition = `width ${ms}ms linear`;
+      els.boardTimerFill.style.width = '100%';
+    });
+
+    state.boardTimer = setTimeout(() => {
+      if (state.mode === 'board' && !state.paused && !state.boardHover) {
+        advanceBoardPage(1);
+      }
+    }, ms);
+  }
+
+  function renderBoard(animate = false) {
+    clearBoardTimer();
+    if (state.items.length === 0) {
+      els.boardList.innerHTML = '';
+      els.boardTimerBar.classList.remove('is-active');
+      return;
+    }
+
+    const paint = () => {
+      const batch = currentBoardItems();
+      els.boardList.innerHTML = batch.map(renderRowHtml).join('');
+      wireRowInteractions(els.boardList);
+      updateClockAndStatus();
+      startBoardCountdown();
+    };
+
+    if (!animate) {
+      paint();
+      return;
+    }
+
+    els.boardList.classList.add('is-switching');
+    setTimeout(() => {
+      paint();
+      requestAnimationFrame(() => {
+        els.boardList.classList.remove('is-switching');
+      });
+    }, 240);
+  }
+
+  function advanceBoardPage(delta = 1) {
+    const pages = totalBoardPages();
+    if (pages <= 1) return;
+    state.boardPage = (state.boardPage + delta + pages) % pages;
+    renderBoard(true);
+  }
+
+  /* ---------- Stream Mode ---------- */
 
   function renderStream() {
     if (state.items.length === 0) {
@@ -193,12 +334,11 @@
     }
 
     const rowsHtml = state.items.map(renderRowHtml).join('');
-    // Duplicate group so translating -50% loops seamlessly with zero jump
     els.streamTrack.innerHTML = `
       <div class="stream-group" id="streamGroupPrimary">${rowsHtml}</div>
       <div class="stream-group" aria-hidden="true">${rowsHtml}</div>
     `;
-    wireThumbFallbacks(els.streamTrack);
+    wireRowInteractions(els.streamTrack);
 
     requestAnimationFrame(() => {
       const primary = document.getElementById('streamGroupPrimary');
@@ -209,6 +349,8 @@
       document.documentElement.style.setProperty('--stream-duration', `${durationSec}s`);
     });
   }
+
+  /* ---------- Spotlight Mode ---------- */
 
   function clearSpotlightTimer() {
     if (state.spotlightTimer) {
@@ -230,7 +372,8 @@
     els.spotlightCard.classList.add('is-leaving');
 
     setTimeout(() => {
-      els.spotlightCard.href = item.url;
+      els.spotlightLink.href = item.url;
+      els.spotlightDismiss.dataset.id = item.id;
       els.spotlightMeta.innerHTML = buildMetaHtml(item, true);
       els.spotlightTitle.textContent = copy.primary;
       els.spotlightSummary.textContent = copy.secondary;
@@ -264,7 +407,7 @@
       });
 
       startSpotlightCountdown();
-    }, 320);
+    }, 260);
   }
 
   function startSpotlightCountdown() {
@@ -287,6 +430,8 @@
     }, ms);
   }
 
+  /* ---------- Status & Dismiss Actions ---------- */
+
   function updateClockAndStatus() {
     const now = new Date();
     const hh = String(now.getHours()).padStart(2, '0');
@@ -294,23 +439,74 @@
     els.statusClock.textContent = `${hh}:${mm}`;
 
     const count = state.items.length;
+    if (state.mode === 'board' && count > 0) {
+      const p = String(state.boardPage + 1).padStart(2, '0');
+      const totalP = String(totalBoardPages()).padStart(2, '0');
+      els.statusMeta.textContent = `${p}/${totalP} · ${count} UNREAD`;
+      return;
+    }
     const age = state.updatedAt ? relativeTime(state.updatedAt) : '';
     els.statusMeta.textContent = age && count > 0 ? `${count} SIGNALS · ${age}` : `${count} SIGNALS`;
   }
 
-  function render() {
+  function render(animateBoard = false) {
     const hasItems = state.items.length > 0;
     els.emptyState.classList.toggle('is-hidden', hasItems);
+    if (!hasItems) {
+      if (state.dismissedCount > 0) {
+        els.emptyLabel.textContent = `ALL CAUGHT UP · ${state.dismissedCount} READ`;
+        els.emptyActions.classList.add('is-visible');
+      } else {
+        els.emptyLabel.textContent = 'VOIDFEED · LISTENING FOR SIGNALS';
+        els.emptyActions.classList.remove('is-visible');
+      }
+    }
+
     applyDisplayClasses();
     updateClockAndStatus();
 
+    clearBoardTimer();
+    clearSpotlightTimer();
     if (!hasItems) return;
 
-    if (state.mode === 'stream') {
-      clearSpotlightTimer();
+    if (state.mode === 'board') {
+      renderBoard(animateBoard);
+    } else if (state.mode === 'stream') {
       renderStream();
     } else {
       renderSpotlightItem(state.spotlightIndex);
+    }
+  }
+
+  async function dismissIds(ids) {
+    if (!ids.length) return;
+    const idSet = new Set(ids);
+    state.items = state.items.filter((it) => !idSet.has(it.id));
+    state.dismissedCount += ids.length;
+    render(state.mode === 'board' && ids.length > 1);
+
+    try {
+      await fetch('/api/dismiss', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+    } catch {
+      // ignore transient error
+    }
+  }
+
+  async function restoreAll() {
+    try {
+      await fetch('/api/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      state.boardPage = 0;
+      await loadFeed(true);
+    } catch {
+      // ignore
     }
   }
 
@@ -323,6 +519,18 @@
 
     const speedParam = Number.parseFloat(params.get('speed') ?? '');
     state.speed = Number.isFinite(speedParam) && speedParam > 0 ? speedParam : display.speed ?? 1.0;
+
+    const sizeParam = Number.parseInt(params.get('size') ?? '', 10);
+    state.pageSize =
+      Number.isFinite(sizeParam) && sizeParam >= 2 && sizeParam <= 10
+        ? sizeParam
+        : display.pageSize ?? 5;
+
+    const rotateParam = Number.parseInt(params.get('rotate') ?? '', 10);
+    state.rotateSeconds =
+      Number.isFinite(rotateParam) && rotateParam >= 0
+        ? rotateParam
+        : display.rotateSeconds ?? 45;
 
     const spotParam = Number.parseInt(params.get('seconds') ?? '', 10);
     state.spotlightSeconds =
@@ -354,10 +562,12 @@
         mergeDisplayConfig(data.display);
       }
       state.items = Array.isArray(data.items) ? data.items : [];
+      state.totalCount = data.totalCount ?? state.items.length;
+      state.dismissedCount = data.dismissedCount ?? 0;
       state.updatedAt = data.updatedAt;
-      render();
+      render(false);
     } catch {
-      // Keep existing rendered items on transient disconnect
+      // keep existing items on transient disconnect
     }
   }
 
@@ -373,44 +583,81 @@
   }
 
   // Controls
+  els.btnNextBatch.addEventListener('click', () => {
+    if (state.mode === 'board') {
+      advanceBoardPage(1);
+    } else if (state.mode === 'spotlight') {
+      renderSpotlightItem(state.spotlightIndex + 1);
+    }
+  });
+
+  els.btnDismissBatch.addEventListener('click', () => {
+    if (state.mode !== 'board') return;
+    const ids = currentBoardItems().map((it) => it.id);
+    if (ids.length > 0) {
+      void dismissIds(ids);
+    }
+  });
+
+  els.btnPause.addEventListener('click', () => {
+    state.paused = !state.paused;
+    applyDisplayClasses();
+    if (state.mode === 'board') {
+      if (state.paused) clearBoardTimer();
+      else startBoardCountdown();
+    } else if (state.mode === 'spotlight') {
+      if (state.paused) clearSpotlightTimer();
+      else startSpotlightCountdown();
+    }
+  });
+
   els.btnMode.addEventListener('click', () => {
-    state.mode = state.mode === 'stream' ? 'spotlight' : 'stream';
-    render();
+    const order = ['board', 'spotlight', 'stream'];
+    const idx = order.indexOf(state.mode);
+    state.mode = order[(idx + 1) % order.length];
+    render(false);
   });
 
   els.btnLang.addEventListener('click', () => {
     const order = ['zh', 'bilingual', 'original'];
     const idx = order.indexOf(state.lang);
     state.lang = order[(idx + 1) % order.length];
-    render();
+    render(false);
   });
 
   els.btnImages.addEventListener('click', () => {
     state.showImages = !state.showImages;
-    render();
+    render(false);
   });
 
-  els.btnTheme.addEventListener('click', () => {
-    state.theme = state.theme === 'editorial' ? 'terminal' : 'editorial';
-    applyDisplayClasses();
+  els.spotlightDismiss.addEventListener('click', () => {
+    const id = els.spotlightDismiss.dataset.id;
+    if (id) void dismissIds([id]);
   });
 
-  els.btnPause.addEventListener('click', () => {
-    state.paused = !state.paused;
-    applyDisplayClasses();
-    if (state.mode === 'spotlight') {
-      if (state.paused) clearSpotlightTimer();
-      else startSpotlightCountdown();
-    }
-  });
-
-  els.btnRefresh.addEventListener('click', async () => {
-    els.btnRefresh.textContent = 'Syncing…';
+  els.btnEmptyRefresh.addEventListener('click', async () => {
+    els.btnEmptyRefresh.textContent = '同步中…';
     try {
       await fetch('/api/refresh', { method: 'POST' });
       await loadFeed(true);
     } finally {
-      els.btnRefresh.textContent = 'Refresh';
+      els.btnEmptyRefresh.textContent = '刷新信号';
+    }
+  });
+
+  els.btnEmptyRestore.addEventListener('click', () => {
+    void restoreAll();
+  });
+
+  els.boardStage.addEventListener('mouseenter', () => {
+    state.boardHover = true;
+    clearBoardTimer();
+  });
+
+  els.boardStage.addEventListener('mouseleave', () => {
+    state.boardHover = false;
+    if (state.mode === 'board' && !state.paused) {
+      startBoardCountdown();
     }
   });
 
@@ -434,22 +681,28 @@
     } else if (e.key === 'i' || e.key === 'I') {
       els.btnImages.click();
     } else if (e.key === 't' || e.key === 'T') {
-      els.btnTheme.click();
+      state.theme = state.theme === 'editorial' ? 'terminal' : 'editorial';
+      applyDisplayClasses();
     } else if (e.key === ' ') {
       e.preventDefault();
       els.btnPause.click();
+    } else if (e.key === 'n' || e.key === 'N' || e.key === 'ArrowRight') {
+      if (state.mode === 'board') advanceBoardPage(1);
+      else if (state.mode === 'spotlight') renderSpotlightItem(state.spotlightIndex + 1);
+    } else if (e.key === 'ArrowLeft') {
+      if (state.mode === 'board') advanceBoardPage(-1);
+      else if (state.mode === 'spotlight') renderSpotlightItem(state.spotlightIndex - 1);
+    } else if (e.key === 'x' || e.key === 'X') {
+      if (state.mode === 'board') els.btnDismissBatch.click();
+      else if (state.mode === 'spotlight') els.spotlightDismiss.click();
     } else if (e.key === 'r' || e.key === 'R') {
-      els.btnRefresh.click();
-    } else if (state.mode === 'spotlight' && e.key === 'ArrowRight') {
-      renderSpotlightItem(state.spotlightIndex + 1);
-    } else if (state.mode === 'spotlight' && e.key === 'ArrowLeft') {
-      renderSpotlightItem(state.spotlightIndex - 1);
+      void fetch('/api/refresh', { method: 'POST' }).then(() => loadFeed(true));
     }
   });
 
   window.addEventListener('resize', () => {
-    if (state.mode === 'stream' && state.items.length > 0) {
-      renderStream();
+    if (state.items.length > 0 && (state.mode === 'board' || state.mode === 'stream')) {
+      render(false);
     }
   });
 

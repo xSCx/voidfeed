@@ -29,6 +29,31 @@ function sendJson(res: http.ServerResponse, status: number, data: unknown): void
   res.end(body);
 }
 
+function readJsonBody<T>(req: http.IncomingMessage): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on('data', (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > 64 * 1024) {
+        reject(new Error('Body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        const text = Buffer.concat(chunks).toString('utf-8').trim();
+        resolve((text ? JSON.parse(text) : {}) as T);
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
 function serveStaticFile(res: http.ServerResponse, relPath: string): void {
   const safePath = path.normalize(relPath).replace(/^(\.\.(\/|\\|$))+/, '');
   const fullPath = path.join(PUBLIC_DIR, safePath);
@@ -120,7 +145,11 @@ export function createVoidfeedServer(engine: FeedEngine, config: VoidfeedConfig)
       const snap = engine.getSnapshot();
       const sourceFilter = reqUrl.searchParams.get('source');
       const query = reqUrl.searchParams.get('q')?.trim().toLowerCase();
-      let items = snap.items;
+      const includeDismissed = reqUrl.searchParams.get('includeDismissed') === '1';
+
+      let items = includeDismissed
+        ? snap.items.map((it) => ({ ...it, dismissed: engine.isDismissed(it.id) }))
+        : engine.getVisibleItems();
 
       if (sourceFilter && sourceFilter !== 'all') {
         items = items.filter(
@@ -131,7 +160,7 @@ export function createVoidfeedServer(engine: FeedEngine, config: VoidfeedConfig)
       }
       if (query) {
         items = items.filter((it) => {
-          const hay = `${it.title} ${it.summary ?? ''} ${it.titleZh ?? ''} ${it.author ?? ''} ${it.sourceLabel} ${it.tags.join(' ')}`.toLowerCase();
+          const hay = `${it.title} ${it.summary ?? ''} ${it.titleZh ?? ''} ${it.summaryZh ?? ''} ${it.author ?? ''} ${it.sourceLabel} ${it.tags.join(' ')}`.toLowerCase();
           return hay.includes(query);
         });
       }
@@ -141,9 +170,47 @@ export function createVoidfeedServer(engine: FeedEngine, config: VoidfeedConfig)
         updatedAt: snap.updatedAt,
         refreshing: engine.isRefreshing(),
         display: config.display,
+        totalCount: snap.items.length,
+        dismissedCount: engine.getDismissedCount(),
         items,
         sources: snap.sources,
       });
+      return;
+    }
+
+    if (pathname === '/api/dismiss' && req.method === 'POST') {
+      void readJsonBody<{ id?: string; ids?: string[] }>(req)
+        .then((body) => {
+          const ids = Array.isArray(body.ids) ? body.ids : body.id ? [body.id] : [];
+          const changed = engine.dismiss(ids);
+          sendJson(res, 200, {
+            ok: true,
+            changed,
+            remaining: engine.getVisibleItems().length,
+            dismissedCount: engine.getDismissedCount(),
+          });
+        })
+        .catch((err) => {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        });
+      return;
+    }
+
+    if (pathname === '/api/restore' && req.method === 'POST') {
+      void readJsonBody<{ id?: string; ids?: string[] }>(req)
+        .then((body) => {
+          const ids = Array.isArray(body.ids) ? body.ids : body.id ? [body.id] : undefined;
+          const changed = engine.restore(ids);
+          sendJson(res, 200, {
+            ok: true,
+            changed,
+            remaining: engine.getVisibleItems().length,
+            dismissedCount: engine.getDismissedCount(),
+          });
+        })
+        .catch((err) => {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        });
       return;
     }
 

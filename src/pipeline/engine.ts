@@ -9,11 +9,15 @@ import { resolveImagesForSignals } from './media.js';
 
 export class FeedEngine extends EventEmitter {
   private snapshot: FeedSnapshot;
+  private dismissed: Record<string, number>;
+  private readonly dismissedFile: string;
   private timer: NodeJS.Timeout | undefined;
   private refreshing = false;
 
   constructor(private readonly config: VoidfeedConfig) {
     super();
+    this.dismissedFile = path.join(path.dirname(this.config.refresh.cacheFile), 'dismissed.json');
+    this.dismissed = this.loadDismissed();
     this.snapshot = this.loadCache() ?? {
       version: 1,
       updatedAt: new Date(0).toISOString(),
@@ -26,8 +30,91 @@ export class FeedEngine extends EventEmitter {
     return this.snapshot;
   }
 
+  getVisibleItems(): SignalItem[] {
+    return this.snapshot.items.filter((it) => !this.dismissed[it.id]);
+  }
+
+  isDismissed(id: string): boolean {
+    return Boolean(this.dismissed[id]);
+  }
+
+  getDismissedCount(): number {
+    let count = 0;
+    for (const it of this.snapshot.items) {
+      if (this.dismissed[it.id]) count++;
+    }
+    return count;
+  }
+
+  dismiss(ids: string[]): number {
+    const now = Date.now();
+    let changed = 0;
+    for (const rawId of ids) {
+      const id = String(rawId || '').trim();
+      if (!id || this.dismissed[id]) continue;
+      this.dismissed[id] = now;
+      changed++;
+    }
+    if (changed > 0) {
+      this.saveDismissed();
+      this.snapshot = { ...this.snapshot, version: this.snapshot.version + 1 };
+      this.emit('update', this.snapshot, 'dismiss');
+    }
+    return changed;
+  }
+
+  restore(ids?: string[]): number {
+    let changed = 0;
+    if (!ids || ids.length === 0) {
+      changed = Object.keys(this.dismissed).length;
+      this.dismissed = {};
+    } else {
+      for (const id of ids) {
+        if (this.dismissed[id]) {
+          delete this.dismissed[id];
+          changed++;
+        }
+      }
+    }
+    if (changed > 0) {
+      this.saveDismissed();
+      this.snapshot = { ...this.snapshot, version: this.snapshot.version + 1 };
+      this.emit('update', this.snapshot, 'restore');
+    }
+    return changed;
+  }
+
   isRefreshing(): boolean {
     return this.refreshing;
+  }
+
+  private loadDismissed(): Record<string, number> {
+    try {
+      if (!fs.existsSync(this.dismissedFile)) return {};
+      const parsed = JSON.parse(fs.readFileSync(this.dismissedFile, 'utf-8')) as Record<string, number>;
+      const cutoff = Date.now() - 14 * 86_400_000;
+      const pruned: Record<string, number> = {};
+      for (const [k, ts] of Object.entries(parsed ?? {})) {
+        if (typeof ts === 'number' && ts >= cutoff) {
+          pruned[k] = ts;
+        }
+      }
+      return pruned;
+    } catch {
+      return {};
+    }
+  }
+
+  private saveDismissed(): void {
+    try {
+      const dir = path.dirname(this.dismissedFile);
+      fs.mkdirSync(dir, { recursive: true });
+      const tmpPath = `${this.dismissedFile}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(this.dismissed, null, 2), 'utf-8');
+      fs.renameSync(tmpPath, this.dismissedFile);
+    } catch (err) {
+      console.error('[voidfeed] failed to persist dismissed state:', err instanceof Error ? err.message : err);
+    }
   }
 
   private loadCache(): FeedSnapshot | undefined {

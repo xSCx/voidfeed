@@ -7,22 +7,34 @@
     <title>voidfeed</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
-  <body class="wallpaper-body mode-stream theme-editorial align-center">
-    <main class="stage" aria-label="AI signal stream">
+  <body class="wallpaper-body mode-board theme-editorial align-center">
+    <main class="stage" aria-label="AI signal desk">
+      <!-- Mode 1: Board (Calm Static Page with Periodic Rotation & Restrained Dismiss) -->
+      <section class="board-stage" id="boardStage">
+        <div class="board-list" id="boardList"></div>
+      </section>
+
+      <!-- Mode 2: Stream (Optional Continuous Slow Upward Drift) -->
       <section class="stream-viewport" id="streamViewport">
         <div class="stream-track" id="streamTrack"></div>
       </section>
 
+      <!-- Mode 3: Spotlight (Optional Single-Item Breathing Drift) -->
       <section class="spotlight-stage" id="spotlightStage">
-        <a class="spotlight-card" id="spotlightCard" href="#" target="_blank" rel="noopener noreferrer">
-          <div class="signal-meta" id="spotlightMeta"></div>
-          <h1 class="spotlight-title" id="spotlightTitle"></h1>
-          <p class="spotlight-summary" id="spotlightSummary"></p>
-          <p class="spotlight-original" id="spotlightOriginal"></p>
-          <div class="spotlight-media" id="spotlightMedia">
-            <img id="spotlightImg" alt="" />
+        <article class="spotlight-card" id="spotlightCard">
+          <div class="spotlight-top-row">
+            <div class="signal-meta" id="spotlightMeta"></div>
+            <button class="signal-dismiss spotlight-dismiss" id="spotlightDismiss" type="button" title="Mark as read (X)" aria-label="Mark as read">×</button>
           </div>
-        </a>
+          <a class="spotlight-link" id="spotlightLink" href="#" target="_blank" rel="noopener noreferrer">
+            <h1 class="spotlight-title" id="spotlightTitle"></h1>
+            <p class="spotlight-summary" id="spotlightSummary"></p>
+            <p class="spotlight-original" id="spotlightOriginal"></p>
+            <div class="spotlight-media" id="spotlightMedia">
+              <img id="spotlightImg" alt="" />
+            </div>
+          </a>
+        </article>
         <div class="spotlight-progress-wrap">
           <div class="spotlight-bar"><div class="spotlight-bar-fill" id="spotlightBarFill"></div></div>
           <span class="spotlight-counter" id="spotlightCounter">01 / 01</span>
@@ -30,19 +42,26 @@
       </section>
     </main>
 
-    <div class="empty-state" id="emptyState">VOIDFEED · LISTENING FOR SIGNALS</div>
+    <div class="empty-state" id="emptyState">
+      <div class="empty-label" id="emptyLabel">VOIDFEED · LISTENING FOR SIGNALS</div>
+      <div class="empty-actions" id="emptyActions">
+        <button class="hud-btn" id="btnEmptyRefresh" type="button">刷新信号</button>
+        <button class="hud-btn" id="btnEmptyRestore" type="button">恢复已看</button>
+      </div>
+    </div>
 
     <aside class="ambient-hud" id="ambientHud">
       <div class="hud-controls">
-        <button class="hud-btn" id="btnMode" type="button" title="Toggle Stream / Spotlight (M)">Spotlight</button>
+        <button class="hud-btn is-primary" id="btnNextBatch" type="button" title="Next batch (→ or N)">换一批</button>
+        <button class="hud-btn" id="btnDismissBatch" type="button" title="Mark current page as read (X)">本批已看</button>
+        <button class="hud-btn" id="btnPause" type="button" title="Pause / Resume auto-rotation (Space)">暂停</button>
+        <button class="hud-btn" id="btnMode" type="button" title="Cycle Board / Spotlight / Stream (M)">分页</button>
         <button class="hud-btn" id="btnLang" type="button" title="Cycle Chinese / Bilingual / Original (L)">中文</button>
-        <button class="hud-btn" id="btnImages" type="button" title="Toggle post thumbnails (I)">Images</button>
-        <button class="hud-btn" id="btnTheme" type="button" title="Toggle Editorial / Terminal (T)">Terminal</button>
-        <button class="hud-btn" id="btnPause" type="button" title="Pause / Resume (Space)">Pause</button>
-        <button class="hud-btn" id="btnRefresh" type="button" title="Refresh sources now (R)">Refresh</button>
-        <a class="hud-btn" href="/archive" target="_blank" rel="noopener noreferrer">Archive ↗</a>
+        <button class="hud-btn" id="btnImages" type="button" title="Toggle thumbnails (I)">配图</button>
+        <a class="hud-btn" href="/archive" target="_blank" rel="noopener noreferrer">历史 ↗</a>
       </div>
       <div class="status-line">
+        <span class="board-timer-bar" id="boardTimerBar"><span class="board-timer-fill" id="boardTimerFill"></span></span>
         <span class="status-dot is-live" id="statusDot"></span>
         <span id="statusClock">--:--</span>
         <span>·</span>

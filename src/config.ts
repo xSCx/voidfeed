@@ -119,10 +119,12 @@ export function getDefaultConfig(): VoidfeedConfig {
       cacheFile: defaultCachePath(),
     },
     display: {
-      mode: 'stream',
+      mode: 'board',
       theme: 'editorial',
       lang: 'original',
       speed: 1.0,
+      pageSize: 5,
+      rotateSeconds: 45,
       alignment: 'center',
       showStatusBar: true,
       showImages: true,

@@ -12,8 +12,9 @@
       <header class="archive-header">
         <a class="archive-brand" href="/">voidfeed / archive</a>
         <nav class="archive-links">
-          <a href="/?mode=stream">Stream View</a>
-          <a href="/?mode=spotlight">Spotlight View</a>
+          <a href="/?mode=board">Board</a>
+          <a href="/?mode=spotlight">Spotlight</a>
+          <button type="button" id="restoreAllBtn" style="display:none">Restore Read</button>
           <button type="button" id="refreshBtn">Refresh Now</button>
         </nav>
       </header>
@@ -46,6 +47,7 @@
         const healthEl = document.getElementById('healthBar');
         const searchEl = document.getElementById('searchInput');
         const refreshBtn = document.getElementById('refreshBtn');
+        const restoreAllBtn = document.getElementById('restoreAllBtn');
 
         function esc(s) {
           return String(s ?? '')
@@ -128,8 +130,11 @@
               const thumb = item.imageUrl
                 ? `<div class="signal-thumb-wrap"><img class="signal-thumb" src="/api/image?url=${encodeURIComponent(item.imageUrl)}" alt="" onload="this.closest('.signal-thumb-wrap').classList.add('is-loaded')" onerror="this.closest('.signal-thumb-wrap').remove()" /></div>`
                 : '';
+              const toggleBtn = item.dismissed
+                ? `<button type="button" data-restore="${esc(item.id)}">恢复未读</button>`
+                : `<button type="button" data-dismiss="${esc(item.id)}">标为已看</button>`;
               return `
-                <article class="archive-item ${item.hot ? 'is-hot' : ''}">
+                <article class="archive-item ${item.hot ? 'is-hot' : ''} ${item.dismissed ? 'is-dismissed' : ''}">
                   <div class="signal-main">
                     <div class="signal-meta">
                       <span class="signal-source">${esc(item.sourceLabel)}</span>
@@ -144,6 +149,7 @@
                     <div class="archive-item-actions">
                       <a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Open Source ↗</a>
                       ${discuss}
+                      ${toggleBtn}
                     </div>
                   </div>
                   ${thumb}
@@ -151,17 +157,50 @@
               `;
             })
             .join('');
+
+          listEl.querySelectorAll('button[data-dismiss]').forEach((b) => {
+            b.addEventListener('click', async () => {
+              await fetch('/api/dismiss', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: b.dataset.dismiss }),
+              });
+              await load();
+            });
+          });
+          listEl.querySelectorAll('button[data-restore]').forEach((b) => {
+            b.addEventListener('click', async () => {
+              await fetch('/api/restore', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: b.dataset.restore }),
+              });
+              await load();
+            });
+          });
         }
 
         async function load() {
-          const res = await fetch('/api/feed', { cache: 'no-store' });
+          const res = await fetch('/api/feed?includeDismissed=1', { cache: 'no-store' });
           const data = await res.json();
           allItems = data.items || [];
           sources = data.sources || [];
+          const dismissedCount = data.dismissedCount || 0;
+          restoreAllBtn.style.display = dismissedCount > 0 ? 'inline-block' : 'none';
+          restoreAllBtn.textContent = `恢复已看 (${dismissedCount})`;
           renderPills();
           renderHealth();
           renderList();
         }
+
+        restoreAllBtn.addEventListener('click', async () => {
+          await fetch('/api/restore', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          });
+          await load();
+        });
 
         searchEl.addEventListener('input', (e) => {
           query = e.target.value.trim().toLowerCase();
