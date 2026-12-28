@@ -5,6 +5,7 @@ import { getSourceAdapter } from '../sources/index.js';
 import type { FeedSnapshot, SignalItem, SourceStatus, VoidfeedConfig } from '../types.js';
 import { dedupeAndRank } from './dedupe.js';
 import { enrichSignalsWithLlm } from './enrich.js';
+import { resolveImagesForSignals } from './media.js';
 
 export class FeedEngine extends EventEmitter {
   private snapshot: FeedSnapshot;
@@ -102,12 +103,35 @@ export class FeedEngine extends EventEmitter {
         retentionHours: this.config.refresh.retentionHours,
       });
 
-      const enriched = await enrichSignalsWithLlm(ranked, this.config.llm);
-      ranked = enriched.items;
+      const [enriched, mediaResolved] = await Promise.all([
+        enrichSignalsWithLlm(ranked, this.config.llm),
+        this.config.display.showImages
+          ? resolveImagesForSignals(ranked, 48)
+          : Promise.resolve({ items: ranked, resolvedCount: 0 }),
+      ]);
+
+      const imageById = new Map<string, string>();
+      for (const it of mediaResolved.items) {
+        if (it.imageUrl) imageById.set(it.id, it.imageUrl);
+      }
+      ranked = dedupeAndRank(
+        enriched.items.map((it) => ({
+          ...it,
+          imageUrl: it.imageUrl ?? imageById.get(it.id),
+        })),
+        {
+          maxItems: this.config.refresh.maxItems,
+          retentionHours: this.config.refresh.retentionHours,
+        }
+      );
+
       if (enriched.enrichedCount > 0) {
         console.log(`[voidfeed] LLM summarized ${enriched.enrichedCount} signals (${this.config.llm.model})`);
       } else if (this.config.llm.enabled && enriched.skippedReason && enriched.skippedReason !== 'already enriched') {
         console.warn(`[voidfeed] LLM enrich skipped: ${enriched.skippedReason}`);
+      }
+      if (mediaResolved.resolvedCount > 0) {
+        console.log(`[voidfeed] Resolved ${mediaResolved.resolvedCount} post images`);
       }
 
       const nextSnapshot: FeedSnapshot = {

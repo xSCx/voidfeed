@@ -11,6 +11,7 @@
     speed: 1.0,
     spotlightSeconds: 14,
     showStatusBar: true,
+    showImages: true,
     paused: false,
     spotlightIndex: 0,
     spotlightTimer: null,
@@ -26,6 +27,9 @@
     spotlightMeta: document.getElementById('spotlightMeta'),
     spotlightTitle: document.getElementById('spotlightTitle'),
     spotlightSummary: document.getElementById('spotlightSummary'),
+    spotlightOriginal: document.getElementById('spotlightOriginal'),
+    spotlightMedia: document.getElementById('spotlightMedia'),
+    spotlightImg: document.getElementById('spotlightImg'),
     spotlightBarFill: document.getElementById('spotlightBarFill'),
     spotlightCounter: document.getElementById('spotlightCounter'),
     emptyState: document.getElementById('emptyState'),
@@ -34,6 +38,7 @@
     statusMeta: document.getElementById('statusMeta'),
     btnMode: document.getElementById('btnMode'),
     btnLang: document.getElementById('btnLang'),
+    btnImages: document.getElementById('btnImages'),
     btnTheme: document.getElementById('btnTheme'),
     btnPause: document.getElementById('btnPause'),
     btnRefresh: document.getElementById('btnRefresh'),
@@ -66,22 +71,29 @@
     if (state.lang === 'zh' && (hasZhTitle || hasZhSummary)) {
       return {
         primary: item.titleZh || item.summaryZh,
-        secondary: hasZhTitle && hasZhSummary ? item.summaryZh : item.title,
-        subClass: hasZhTitle && hasZhSummary ? 'is-zh-summary' : 'is-original-sub',
+        secondary: hasZhTitle && hasZhSummary ? item.summaryZh : '',
+        subClass: 'is-zh-summary',
+        originalRef: '',
       };
     }
-    if (state.lang === 'bilingual' && (hasZhSummary || hasZhTitle)) {
+    if (state.lang === 'bilingual' && (hasZhTitle || hasZhSummary)) {
       return {
-        primary: item.title,
-        secondary: item.summaryZh || item.titleZh,
+        primary: item.titleZh || item.summaryZh,
+        secondary: hasZhTitle && hasZhSummary ? item.summaryZh : '',
         subClass: 'is-zh-summary',
+        originalRef: item.title,
       };
     }
     return {
       primary: item.title,
       secondary: item.summary || '',
       subClass: '',
+      originalRef: '',
     };
+  }
+
+  function proxyImageUrl(raw) {
+    return `/api/image?url=${encodeURIComponent(raw)}`;
   }
 
   function applyDisplayClasses() {
@@ -97,8 +109,9 @@
 
     els.ambientHud.classList.toggle('is-hidden', !state.showStatusBar);
     els.btnMode.textContent = state.mode === 'stream' ? 'Spotlight' : 'Stream';
-    const langLabels = { bilingual: '双语', zh: '中文', original: 'EN' };
+    const langLabels = { zh: '中文', bilingual: '双语', original: 'EN' };
     els.btnLang.textContent = langLabels[state.lang] || 'EN';
+    els.btnImages.textContent = state.showImages ? 'Img: On' : 'Img: Off';
     els.btnTheme.textContent = state.theme === 'editorial' ? 'Terminal' : 'Editorial';
     els.btnPause.textContent = state.paused ? 'Resume' : 'Pause';
   }
@@ -132,13 +145,45 @@
     const subHtml = copy.secondary
       ? `<p class="signal-sub ${copy.subClass}">${escapeHtml(copy.secondary)}</p>`
       : '';
+    const origHtml = copy.originalRef
+      ? `<p class="signal-sub is-original-sub">${escapeHtml(copy.originalRef)}</p>`
+      : '';
+    const imgHtml =
+      state.showImages && item.imageUrl
+        ? `<div class="signal-thumb-wrap"><img class="signal-thumb" src="${escapeHtml(proxyImageUrl(item.imageUrl))}" alt="" /></div>`
+        : '';
     return `
       <a class="signal-row ${item.hot ? 'is-hot' : ''}" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
-        <div class="signal-meta">${buildMetaHtml(item, false)}</div>
-        <h2 class="signal-title">${escapeHtml(copy.primary)}</h2>
-        ${subHtml}
+        <div class="signal-main">
+          <div class="signal-meta">${buildMetaHtml(item, false)}</div>
+          <h2 class="signal-title">${escapeHtml(copy.primary)}</h2>
+          ${subHtml}
+          ${origHtml}
+        </div>
+        ${imgHtml}
       </a>
     `;
+  }
+
+  function wireThumbFallbacks(container) {
+    container.querySelectorAll('img.signal-thumb').forEach((img) => {
+      const wrap = img.closest('.signal-thumb-wrap');
+      const hide = () => {
+        if (wrap) wrap.remove();
+      };
+      const onLoaded = () => {
+        if (img.naturalWidth < 110 || img.naturalHeight < 70) {
+          hide();
+        } else if (wrap) {
+          wrap.classList.add('is-loaded');
+        }
+      };
+      img.addEventListener('error', hide, { once: true });
+      img.addEventListener('load', onLoaded, { once: true });
+      if (img.complete && img.naturalWidth > 0) {
+        onLoaded();
+      }
+    });
   }
 
   function renderStream() {
@@ -153,6 +198,7 @@
       <div class="stream-group" id="streamGroupPrimary">${rowsHtml}</div>
       <div class="stream-group" aria-hidden="true">${rowsHtml}</div>
     `;
+    wireThumbFallbacks(els.streamTrack);
 
     requestAnimationFrame(() => {
       const primary = document.getElementById('streamGroupPrimary');
@@ -189,6 +235,27 @@
       els.spotlightTitle.textContent = copy.primary;
       els.spotlightSummary.textContent = copy.secondary;
       els.spotlightSummary.style.display = copy.secondary ? 'block' : 'none';
+      els.spotlightOriginal.textContent = copy.originalRef;
+      els.spotlightOriginal.style.display = copy.originalRef ? 'block' : 'none';
+
+      if (state.showImages && item.imageUrl) {
+        els.spotlightImg.onload = () => {
+          if (els.spotlightImg.naturalWidth < 120 || els.spotlightImg.naturalHeight < 80) {
+            els.spotlightMedia.classList.remove('has-img');
+          } else {
+            els.spotlightMedia.classList.add('has-img');
+          }
+        };
+        els.spotlightImg.onerror = () => {
+          els.spotlightMedia.classList.remove('has-img');
+        };
+        els.spotlightImg.src = proxyImageUrl(item.imageUrl);
+        els.spotlightMedia.classList.add('has-img');
+      } else {
+        els.spotlightMedia.classList.remove('has-img');
+        els.spotlightImg.removeAttribute('src');
+      }
+
       els.spotlightCounter.textContent = `${String(state.spotlightIndex + 1).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
 
       els.spotlightCard.classList.remove('is-leaving');
@@ -267,6 +334,12 @@
       state.showStatusBar = display.showStatusBar;
     }
 
+    if (params.has('images')) {
+      state.showImages = params.get('images') !== '0' && params.get('images') !== 'false';
+    } else if (typeof display.showImages === 'boolean') {
+      state.showImages = display.showImages;
+    }
+
     if (display.safeMargin) {
       state.safeMargin = { ...state.safeMargin, ...display.safeMargin };
     }
@@ -306,9 +379,14 @@
   });
 
   els.btnLang.addEventListener('click', () => {
-    const order = ['bilingual', 'zh', 'original'];
+    const order = ['zh', 'bilingual', 'original'];
     const idx = order.indexOf(state.lang);
     state.lang = order[(idx + 1) % order.length];
+    render();
+  });
+
+  els.btnImages.addEventListener('click', () => {
+    state.showImages = !state.showImages;
     render();
   });
 
@@ -353,6 +431,8 @@
       els.btnMode.click();
     } else if (e.key === 'l' || e.key === 'L') {
       els.btnLang.click();
+    } else if (e.key === 'i' || e.key === 'I') {
+      els.btnImages.click();
     } else if (e.key === 't' || e.key === 'T') {
       els.btnTheme.click();
     } else if (e.key === ' ') {

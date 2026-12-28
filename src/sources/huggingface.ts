@@ -1,3 +1,4 @@
+import { isAcceptableImageUrl } from '../pipeline/media.js';
 import type { SignalItem, SourceAdapter, SourceConfig } from '../types.js';
 import { fetchJson } from '../utils/http.js';
 import {
@@ -12,12 +13,15 @@ interface HfPaperEntry {
   title?: string;
   summary?: string;
   publishedAt?: string;
+  thumbnail?: string;
+  mediaUrls?: string[];
   organization?: { fullname?: string; name?: string };
   paper?: {
     id?: string;
     title?: string;
     summary?: string;
     ai_summary?: string;
+    mediaUrls?: string[];
     upvotes?: number;
     publishedAt?: string;
     submittedOnDailyAt?: string;
@@ -67,6 +71,10 @@ export class HuggingFacePapersAdapter implements SourceAdapter {
         Math.round(Math.min(92, 48 + Math.log10(Math.max(5, upvotes + 5)) * 24) * weight)
       );
 
+      const allMedia = [...(entry.mediaUrls ?? []), ...(entry.paper?.mediaUrls ?? [])];
+      const staticMedia = allMedia.find((u) => /\.(?:png|jpe?g|webp|gif)(?:\?|$)/i.test(u));
+      const imageUrl = isAcceptableImageUrl(staticMedia ?? entry.thumbnail);
+
       items.push({
         id: stableId([config.id, paperId]),
         sourceId: config.id,
@@ -76,6 +84,7 @@ export class HuggingFacePapersAdapter implements SourceAdapter {
         author: org ? `${org} · ▲${upvotes}` : `▲${upvotes}`,
         url: `https://huggingface.co/papers/${paperId}`,
         discussionUrl: `https://arxiv.org/abs/${paperId}`,
+        imageUrl,
         publishedAt: parseIsoDate(entry.paper?.submittedOnDailyAt ?? entry.publishedAt ?? entry.paper?.publishedAt),
         fetchedAt: now,
         score,

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FeedEngine } from '../pipeline/engine.js';
 import type { FeedSnapshot, VoidfeedConfig } from '../types.js';
+import { fetchBinary } from '../utils/http.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '../../public');
@@ -46,8 +47,41 @@ function serveStaticFile(res: http.ServerResponse, relPath: string): void {
 
 export function createVoidfeedServer(engine: FeedEngine, config: VoidfeedConfig): http.Server {
   const sseClients = new Set<http.ServerResponse>();
+  const imageCache = new Map<string, { buffer: Buffer; contentType: string }>();
+  const imageInFlight = new Map<string, Promise<{ buffer: Buffer; contentType: string }>>();
+  const MAX_IMAGE_CACHE = 64;
+
+  const loadImageCached = (targetUrl: string): Promise<{ buffer: Buffer; contentType: string }> => {
+    const cached = imageCache.get(targetUrl);
+    if (cached) return Promise.resolve(cached);
+    const pending = imageInFlight.get(targetUrl);
+    if (pending) return pending;
+
+    const promise = fetchBinary(targetUrl)
+      .then((img) => {
+        if (imageCache.size >= MAX_IMAGE_CACHE) {
+          const oldestKey = imageCache.keys().next().value;
+          if (oldestKey) imageCache.delete(oldestKey);
+        }
+        imageCache.set(targetUrl, img);
+        return img;
+      })
+      .finally(() => {
+        imageInFlight.delete(targetUrl);
+      });
+
+    imageInFlight.set(targetUrl, promise);
+    return promise;
+  };
+
+  const warmTopImages = (snapshot: FeedSnapshot) => {
+    if (!config.display.showImages) return;
+    const urls = [...new Set(snapshot.items.map((it) => it.imageUrl).filter(Boolean) as string[])].slice(0, 20);
+    void Promise.allSettled(urls.map((u) => loadImageCached(u)));
+  };
 
   const onUpdate = (snapshot: FeedSnapshot) => {
+    warmTopImages(snapshot);
     const payload = `event: update\ndata: ${JSON.stringify({
       version: snapshot.version,
       updatedAt: snapshot.updatedAt,
@@ -63,6 +97,7 @@ export function createVoidfeedServer(engine: FeedEngine, config: VoidfeedConfig)
   };
 
   engine.on('update', onUpdate);
+  warmTopImages(engine.getSnapshot());
 
   const server = http.createServer((req, res) => {
     const reqUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
@@ -109,6 +144,30 @@ export function createVoidfeedServer(engine: FeedEngine, config: VoidfeedConfig)
         items,
         sources: snap.sources,
       });
+      return;
+    }
+
+    if (pathname === '/api/image') {
+      const targetUrl = reqUrl.searchParams.get('url');
+      const allowed = targetUrl && engine.getSnapshot().items.some((it) => it.imageUrl === targetUrl);
+      if (!targetUrl || !allowed) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Image not in current feed');
+        return;
+      }
+
+      void loadImageCached(targetUrl)
+        .then((img) => {
+          res.writeHead(200, {
+            'Content-Type': img.contentType,
+            'Cache-Control': 'public, max-age=3600',
+          });
+          res.end(img.buffer);
+        })
+        .catch(() => {
+          res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Failed to load image');
+        });
       return;
     }
 

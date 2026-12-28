@@ -125,6 +125,7 @@ export function getDefaultConfig(): VoidfeedConfig {
       speed: 1.0,
       alignment: 'center',
       showStatusBar: true,
+      showImages: true,
       spotlightSeconds: 14,
       safeMargin: {
         top: 56,

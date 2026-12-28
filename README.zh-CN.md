@@ -73,7 +73,7 @@ http://127.0.0.1:4173/?mode=spotlight&theme=editorial
 http://127.0.0.1:4173/?mode=stream&theme=terminal&status=0
 ```
 
-支持参数：`mode=stream|spotlight`、`theme=editorial|terminal`、`lang=original|zh|bilingual`、`align=center|left|right`、`speed=0.5..2.0`、`seconds=14`、`status=1|0`；在浏览器或 Plash 浏览模式下也可直接按键盘 `M` 切模式、`L` 切双语/中文/原文、`T` 切主题、`Space` 暂停。
+支持参数：`mode=stream|spotlight`、`theme=editorial|terminal`、`lang=zh|bilingual|original`、`images=1|0`、`align=center|left|right`、`speed=0.5..2.0`、`seconds=14`、`status=1|0`；在浏览器或 Plash 浏览模式下也可直接按键盘 `M` 切模式、`L` 切中文/双语/原文、`I` 开关配图、`T` 切主题、`Space` 暂停。
 
 ---
 

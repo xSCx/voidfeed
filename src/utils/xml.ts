@@ -7,6 +7,7 @@ export interface ParsedFeedEntry {
   author?: string;
   summary: string;
   contentHtml: string;
+  imageUrl?: string;
 }
 
 function unwrapCdata(raw: string): string {
@@ -37,6 +38,22 @@ function extractAtomLink(block: string): string {
   return extractTagValue(block, ['link', 'id']) ?? '';
 }
 
+function extractXmlMediaImage(block: string): string | undefined {
+  const patterns = [
+    /<media:content\b[^>]*url=["']([^"']+)["'][^>]*>/i,
+    /<media:thumbnail\b[^>]*url=["']([^"']+)["'][^>]*>/i,
+    /<enclosure\b[^>]*type=["']image\/[^"']+["'][^>]*url=["']([^"']+)["'][^>]*>/i,
+    /<enclosure\b[^>]*url=["']([^"']+)["'][^>]*type=["']image\/[^"']+["'][^>]*>/i,
+  ];
+  for (const re of patterns) {
+    const match = re.exec(block);
+    if (match?.[1]) {
+      return decodeHtmlEntities(match[1]).trim();
+    }
+  }
+  return undefined;
+}
+
 export function parseFeedXml(xml: string): ParsedFeedEntry[] {
   const entries: ParsedFeedEntry[] = [];
 
@@ -50,8 +67,9 @@ export function parseFeedXml(xml: string): ParsedFeedEntry[] {
       const author = extractTagValue(block, ['dc:creator', 'author', 'creator']);
       const contentHtml = extractTagValue(block, ['content:encoded', 'description']) ?? '';
       const summary = extractTagValue(block, ['description']) ?? contentHtml;
+      const imageUrl = extractXmlMediaImage(block);
       if (title || link) {
-        entries.push({ title, link, publishedAt, author, summary, contentHtml });
+        entries.push({ title, link, publishedAt, author, summary, contentHtml, imageUrl });
       }
     }
     return entries;
@@ -68,8 +86,9 @@ export function parseFeedXml(xml: string): ParsedFeedEntry[] {
       const author = authorBlock ? (extractTagValue(authorBlock, ['name']) ?? authorBlock) : undefined;
       const contentHtml = extractTagValue(block, ['content', 'summary']) ?? '';
       const summary = extractTagValue(block, ['summary']) ?? contentHtml;
+      const imageUrl = extractXmlMediaImage(block);
       if (title || link) {
-        entries.push({ title, link, publishedAt, author, summary, contentHtml });
+        entries.push({ title, link, publishedAt, author, summary, contentHtml, imageUrl });
       }
     }
   }

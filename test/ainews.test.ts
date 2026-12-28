@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { extractHtmlImage, isAcceptableImageUrl } from '../src/pipeline/media.js';
 import { extractTwitterRecapBullets } from '../src/sources/ainews-twitter.js';
 import { parseGitHubTrendingHtml } from '../src/sources/github.js';
 
@@ -47,4 +48,24 @@ test('parseGitHubTrendingHtml extracts repo name, description, language, and dai
   assert.equal(repos[0].language, 'Python');
   assert.equal(repos[0].totalStars, 21728);
   assert.equal(repos[0].starsToday, 1579);
+});
+
+test('media helpers extract og:image and filter noisy icons/GitHub white OG cards', () => {
+  assert.equal(
+    isAcceptableImageUrl('https://opengraph.githubassets.com/1/foo/bar'),
+    undefined
+  );
+  assert.equal(
+    isAcceptableImageUrl('https://example.com/favicon.png'),
+    undefined
+  );
+  assert.equal(
+    isAcceptableImageUrl('https://pbs.twimg.com/media/HaOT38eXIAEqaaO.png?name=medium'),
+    'https://pbs.twimg.com/media/HaOT38eXIAEqaaO.png?name=medium'
+  );
+  const html = '<head><meta property="og:image" content="/assets/hero.jpg" /></head>';
+  assert.equal(
+    extractHtmlImage(html, 'https://royalsociety.org/post'),
+    'https://royalsociety.org/assets/hero.jpg'
+  );
 });

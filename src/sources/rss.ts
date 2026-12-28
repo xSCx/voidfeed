@@ -1,4 +1,5 @@
 import { expandEnvPlaceholders } from '../config.js';
+import { extractFirstInlineImg, isAcceptableImageUrl } from '../pipeline/media.js';
 import type { SignalItem, SourceAdapter, SourceConfig } from '../types.js';
 import { fetchText } from '../utils/http.js';
 import {
@@ -86,6 +87,8 @@ export class RssAdapter implements SourceAdapter {
       }
 
       const rankScore = Math.max(45, 76 - i * 3);
+      const imageUrl =
+        isAcceptableImageUrl(entry.imageUrl) ?? extractFirstInlineImg(entry.contentHtml, url);
 
       items.push({
         id: stableId([config.id, url, title]),
@@ -95,6 +98,7 @@ export class RssAdapter implements SourceAdapter {
         summary,
         author: author ? truncateText(author, 36) : undefined,
         url,
+        imageUrl,
         publishedAt: parseIsoDate(entry.publishedAt),
         fetchedAt: now,
         score: Math.min(100, Math.round(rankScore * weight)),

@@ -60,7 +60,8 @@ Override layout per Plash wallpaper directly via query string:
 | --- | --- | --- | --- |
 | `mode` | `stream`, `spotlight` | `stream` | Continuous slow upward drift vs. calm single-item breathing rotation |
 | `theme` | `editorial`, `terminal` | `editorial` | Refined monochrome editorial vs. full-monospace hacker look |
-| `lang` | `original`, `zh`, `bilingual` | `original` | Uses optional LLM summaries when `zh` / `bilingual` is selected |
+| `lang` | `original`, `zh`, `bilingual` | `original` | `zh` renders Chinese headline + summary; `bilingual` adds faint original title |
+| `images` | `1`, `0` | `1` | Show/hide muted editorial thumbnails for posts that carry real images |
 | `align` | `center`, `left`, `right` | `center` | Shift the column away from your macOS desktop icons |
 | `speed` | `0.5` – `2.0` | `1.0` | Physical drift velocity multiplier (`stream` mode) |
 | `seconds` | `>= 4` | `14` | Dwell time per item (`spotlight` mode) |
@@ -74,7 +75,7 @@ http://127.0.0.1:4173/?mode=spotlight&theme=editorial
 http://127.0.0.1:4173/?mode=stream&theme=terminal&status=0
 ```
 
-**Keyboard shortcuts (in Browsing Mode or browser):** `M` toggle mode · `L` cycle bilingual/Chinese/original · `T` toggle theme · `Space` pause/resume · `R` refresh now · `← / →` step spotlight item.
+**Keyboard shortcuts (in Browsing Mode or browser):** `M` toggle mode · `L` cycle Chinese/bilingual/original · `I` toggle thumbnails · `T` toggle theme · `Space` pause/resume · `R` refresh now · `← / →` step spotlight item.
 
 ---
 

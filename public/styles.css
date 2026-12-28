@@ -79,7 +79,7 @@ body.align-right .stage {
 
 .stream-viewport {
   position: relative;
-  width: min(630px, 100%);
+  width: min(680px, 100%);
   height: 100%;
   overflow: hidden;
   -webkit-mask-image: linear-gradient(
@@ -131,11 +131,44 @@ body.is-paused .stream-track {
 
 .signal-row {
   position: relative;
-  display: block;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 22px;
   padding: 24px 0 24px 18px;
   border-bottom: 1px solid var(--hairline);
   transition: opacity 0.35s ease, color 0.35s ease;
   cursor: pointer;
+}
+
+.signal-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.signal-thumb-wrap {
+  flex: 0 0 132px;
+  width: 132px;
+  height: 84px;
+  margin-top: 2px;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.signal-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  filter: brightness(0.76) saturate(0.84) contrast(1.04);
+  transition: filter 0.35s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.signal-row:hover .signal-thumb {
+  filter: brightness(0.96) saturate(1) contrast(1.02);
+  transform: scale(1.025);
 }
 
 .signal-row::before {
@@ -227,10 +260,10 @@ body.theme-terminal .signal-source::after {
 }
 
 .signal-title {
-  font-size: 16.5px;
-  font-weight: 400;
+  font-size: 17px;
+  font-weight: 450;
   line-height: 1.48;
-  letter-spacing: -0.014em;
+  letter-spacing: -0.012em;
   color: var(--text-primary);
   transition: color 0.25s ease;
 }
@@ -258,18 +291,21 @@ body.theme-terminal .signal-sub {
 }
 
 .signal-sub.is-zh-summary {
-  margin-top: 8px;
-  font-size: 13.4px;
-  font-weight: 400;
+  margin-top: 7px;
+  font-size: 13.2px;
+  font-weight: 300;
   line-height: 1.62;
-  color: rgba(206, 206, 206, 0.8);
+  color: rgba(176, 176, 176, 0.78);
   -webkit-line-clamp: 2;
 }
 
 .signal-sub.is-original-sub {
-  font-size: 11.8px;
-  color: var(--text-muted);
-  margin-top: 5px;
+  font-size: 11.4px;
+  font-weight: 300;
+  line-height: 1.45;
+  color: rgba(112, 112, 112, 0.68);
+  margin-top: 6px;
+  -webkit-line-clamp: 1;
 }
 
 /* ---------- Spotlight Mode (Calm Single-Item Breathing Drift) ---------- */
@@ -350,12 +386,49 @@ body.theme-terminal .spotlight-title {
 }
 
 .spotlight-summary {
-  margin-top: 18px;
-  font-size: 15px;
+  margin-top: 16px;
+  font-size: 15.5px;
   font-weight: 300;
-  line-height: 1.65;
-  color: var(--text-secondary);
+  line-height: 1.68;
+  color: rgba(182, 182, 182, 0.8);
   max-width: 64ch;
+}
+
+.spotlight-original {
+  margin-top: 10px;
+  font-size: 12px;
+  font-weight: 300;
+  line-height: 1.5;
+  color: rgba(110, 110, 110, 0.68);
+  max-width: 70ch;
+}
+
+.spotlight-media {
+  margin-top: 22px;
+  max-width: 460px;
+  max-height: 220px;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.02);
+  display: none;
+}
+
+.spotlight-media.has-img {
+  display: block;
+}
+
+.spotlight-media img {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  filter: brightness(0.8) saturate(0.86) contrast(1.04);
+  transition: filter 0.35s ease;
+}
+
+.spotlight-card:hover .spotlight-media img {
+  filter: brightness(0.98) saturate(1);
 }
 
 .spotlight-progress-wrap {
@@ -629,6 +702,10 @@ body.archive-body {
 }
 
 .archive-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
   padding: 20px 0 20px 18px;
   border-bottom: 1px solid var(--hairline);
   position: relative;

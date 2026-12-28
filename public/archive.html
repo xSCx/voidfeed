@@ -116,28 +116,37 @@
               const discuss = item.discussionUrl && item.discussionUrl !== item.url
                 ? `<a href="${esc(item.discussionUrl)}" target="_blank" rel="noopener noreferrer">Discussion ↗</a>`
                 : '';
-              const zh = item.summaryZh
+              const primaryTitle = item.titleZh || item.title;
+              const zhSummary = item.summaryZh
                 ? `<p class="signal-sub is-zh-summary">${esc(item.summaryZh)}</p>`
-                : item.titleZh
-                  ? `<p class="signal-sub is-zh-summary">${esc(item.titleZh)}</p>`
+                : item.summary
+                  ? `<p class="signal-sub">${esc(item.summary)}</p>`
                   : '';
-              const sub = item.summary ? `<p class="signal-sub">${esc(item.summary)}</p>` : '';
+              const origTitle = item.titleZh
+                ? `<p class="signal-sub is-original-sub">${esc(item.title)}</p>`
+                : '';
+              const thumb = item.imageUrl
+                ? `<div class="signal-thumb-wrap"><img class="signal-thumb" src="/api/image?url=${encodeURIComponent(item.imageUrl)}" alt="" onload="this.closest('.signal-thumb-wrap').classList.add('is-loaded')" onerror="this.closest('.signal-thumb-wrap').remove()" /></div>`
+                : '';
               return `
                 <article class="archive-item ${item.hot ? 'is-hot' : ''}">
-                  <div class="signal-meta">
-                    <span class="signal-source">${esc(item.sourceLabel)}</span>
-                    ${also}
-                    ${author}
-                    <span class="signal-sep">·</span>
-                    <span>${esc(relTime(item.publishedAt))}</span>
+                  <div class="signal-main">
+                    <div class="signal-meta">
+                      <span class="signal-source">${esc(item.sourceLabel)}</span>
+                      ${also}
+                      ${author}
+                      <span class="signal-sep">·</span>
+                      <span>${esc(relTime(item.publishedAt))}</span>
+                    </div>
+                    <a class="signal-title" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(primaryTitle)}</a>
+                    ${zhSummary}
+                    ${origTitle}
+                    <div class="archive-item-actions">
+                      <a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Open Source ↗</a>
+                      ${discuss}
+                    </div>
                   </div>
-                  <a class="signal-title" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.title)}</a>
-                  ${zh}
-                  ${sub}
-                  <div class="archive-item-actions">
-                    <a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Open Source ↗</a>
-                    ${discuss}
-                  </div>
+                  ${thumb}
                 </article>
               `;
             })

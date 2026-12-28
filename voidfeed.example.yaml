@@ -17,13 +17,17 @@ display:
   mode: stream
   # editorial | terminal
   theme: editorial
-  # original | zh | bilingual (zh/bilingual use llm summaries when enabled)
+  # zh: Chinese headline + Chinese one-line summary (when llm enabled)
+  # bilingual: Chinese headline + Chinese summary + faint original title
+  # original: original source text only
   lang: original
   # 0.5 (extra slow) .. 2.0 (faster)
   speed: 1.0
   # center | left | right (avoid your macOS desktop icons)
   alignment: center
   showStatusBar: true
+  # Show muted editorial thumbnails for posts that carry real images
+  showImages: true
   spotlightSeconds: 14
   # Safe area in pixels to keep clear of macOS menu bar, Dock, and desktop icons
   safeMargin:

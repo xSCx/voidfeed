@@ -90,6 +90,42 @@ export async function fetchJson<T>(url: string, opts: HttpOptions = {}): Promise
   return JSON.parse(text) as T;
 }
 
+export async function fetchBinary(
+  url: string,
+  opts: HttpOptions = {}
+): Promise<{ buffer: Buffer; contentType: string }> {
+  const timeoutMs = opts.timeoutMs ?? 12_000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await undiciFetch(url, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: controller.signal,
+      dispatcher: getDispatcher(url),
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
+        Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        ...opts.headers,
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const contentType = res.headers.get('content-type') || 'application/octet-stream';
+    if (!contentType.toLowerCase().startsWith('image/')) {
+      throw new Error(`Not an image: ${contentType}`);
+    }
+    const ab = await res.arrayBuffer();
+    if (ab.byteLength > 5 * 1024 * 1024) {
+      throw new Error('Image too large');
+    }
+    return { buffer: Buffer.from(ab), contentType };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function postJson<T>(
   url: string,
   body: unknown,

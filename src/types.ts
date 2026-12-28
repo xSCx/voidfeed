@@ -22,6 +22,7 @@ export interface SignalItem {
   author?: string;
   url: string;
   discussionUrl?: string;
+  imageUrl?: string;
   publishedAt: string;
   fetchedAt: string;
   score: number;
@@ -69,6 +70,7 @@ export interface DisplayConfig {
   speed: number;
   alignment: DisplayAlign;
   showStatusBar: boolean;
+  showImages: boolean;
   spotlightSeconds: number;
   safeMargin: SafeMarginConfig;
 }

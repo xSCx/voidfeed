@@ -9,7 +9,8 @@ function computeRankWeight(item: SignalItem, nowMs: number): number {
   // Half-life decay around 24h so fresh high-signal items stay near top while keeping rich variety
   const recencyMultiplier = 1 / Math.pow(1 + ageHours / 18, 0.55);
   const crossSourceBoost = item.alsoOn && item.alsoOn.length > 0 ? 12 : 0;
-  return item.score * recencyMultiplier + crossSourceBoost;
+  const mediaBoost = item.imageUrl ? 5 : 0;
+  return item.score * recencyMultiplier + crossSourceBoost + mediaBoost;
 }
 
 export function dedupeAndRank(
@@ -59,11 +60,12 @@ export function dedupeAndRank(
       } else if (candidate.sourceLabel.startsWith('X · ') && !target.sourceLabel.startsWith('X · ')) {
         target.sourceLabel = candidate.sourceLabel;
       }
-      // Preserve previously enriched Chinese text if present on either copy
+      // Preserve previously enriched Chinese text and resolved media if present on either copy
       if (!target.titleZh && candidate.titleZh) target.titleZh = candidate.titleZh;
       if (!target.summaryZh && candidate.summaryZh) target.summaryZh = candidate.summaryZh;
       if (!target.summary && candidate.summary) target.summary = candidate.summary;
       if (!target.author && candidate.author) target.author = candidate.author;
+      if (!target.imageUrl && candidate.imageUrl) target.imageUrl = candidate.imageUrl;
       // Use newer timestamp if closer to now
       if (Date.parse(candidate.publishedAt) > Date.parse(target.publishedAt)) {
         target.publishedAt = candidate.publishedAt;
