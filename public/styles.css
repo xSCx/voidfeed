@@ -1639,7 +1639,8 @@ body.archive-body {
   font: 13px/1.55 var(--font-body); background: transparent; color: #bcbcbc;
   border: 0; padding: 3px 0; cursor: pointer;
 }
-.brief-label { margin-left: auto; color: var(--accent); letter-spacing: .08em; }
+.brief-label, .brief-status { margin-left: auto; }
+.brief-label { color: var(--accent); letter-spacing: .08em; }
 .brief-status { font-variant-numeric: tabular-nums; }
 .brief-panel[aria-busy=true] .brief-status { animation: brief-pulse 1.4s ease infinite alternate; }
 .brief-scroll {

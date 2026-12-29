@@ -220,7 +220,7 @@ window.createBriefReader = function createBriefReader(findItem, onChange) {
     back.type = 'button';
     const status = node('span', 'brief-status');
     status.setAttribute('role', 'status');
-    header.append(back, node('span', 'brief-label', options.ai ? 'AI 中文简报' : '原文摘录'), status);
+    header.append(back, options.ai ? status : node('span', 'brief-label', '原文摘录'));
     const scroll = node('div', 'brief-scroll');
     scroll.tabIndex = 0;
     const title = node('h2', 'brief-title', item.titleZh || item.title);

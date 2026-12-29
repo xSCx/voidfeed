@@ -723,13 +723,12 @@ import { enableDesktopClicks } from './desktop.js';
     if (!st) return;
 
     els.xRailDot.classList.remove('is-live', 'is-busy');
+    els.xRailAction.hidden = st.mode === 'watch';
     if (st.mode === 'watch') {
       els.xRailDot.classList.toggle('is-live', !st.error && st.watch.state === 'active' &&
         (!st.session || ['active', 'always'].includes(st.session)));
       els.xRailText.textContent = st.error || st.watch.error ? 'X API · 查询失败' :
         `X API · 入选 ${st.count} 条`;
-      els.xRailAction.title = '查看跟踪名单和读取用量';
-      els.xRailAction.textContent = '用量';
       els.btnXAuth.textContent = 'X API';
       return;
     }
