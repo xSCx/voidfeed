@@ -7,12 +7,14 @@ const base = 'http://127.0.0.1:' + (process.env.VOIDFEED_PORT || '4173');
 try {
   const page = await browser.newPage();
   const errors = [];
+  const dismissed = [];
   page.on('pageerror', e => errors.push(e.message));
   const points = Array.from({ length: 6 }, (_, i) => ({ label: '小节 ' + i, text: '独立阅读区应当允许滚动长文。'.repeat(9) }));
   // Exercise the optional integration without changing a user's settings.
   await page.route('**/api/feed*', async route => {
     const response = await route.fetch();
     const json = await response.json();
+    for (const key of ['breaking','items']) json[key] = json[key].filter(item=>!dismissed.includes(item.id));
     json.reader = { ai:true, ask:'ghostty-agy' };
     json.usageEnabled = true;
     json.display.showUsage = true;
@@ -20,6 +22,7 @@ try {
   });
   let calls = 0;
   const asks = [];
+  await page.route('**/api/profile', route=>route.fulfill({json:{base:{},effective:{},less:[]}}));
   await page.route('**/api/ask', async route => {
     const req = route.request();
     assert.equal(req.headers()['x-voidfeed-ask'], '1');
@@ -134,7 +137,6 @@ try {
     console.log(mode,'PASS');
   }
   // Repeated dismissals must refill the board without touching the user's history.
-  const dismissed = [];
   await page.route('**/api/dismiss', async route => {
     dismissed.push(...route.request().postDataJSON().ids);
     await route.fulfill({json:{ok:true}});

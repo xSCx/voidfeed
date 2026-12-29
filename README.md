@@ -32,6 +32,14 @@ The app starts a local service, a wallpaper and a reader. Close the reader to le
 - Use `npm run desktop -- --wallpaper` to start with the reader closed. To avoid rebuilding, run `node scripts/desktop.mjs` after the first build.
 - The feed keeps up to 48 items for seven days. Use **N** to advance, **←** to go back, **X** to dismiss a page, **M** to change modes and **Esc** to leave a story. Try [spotlight](http://127.0.0.1:4173/?mode=spotlight) or [manual paging](http://127.0.0.1:4173/?mode=board&rotate=0).
 
+## Event coverage, preferences and history
+
+Public stories are grouped by canonical references, release versions and event stage. With noise filtering enabled, the configured model compares multilingual headlines and summaries. Open a story to see other reports, discussion links and relevant prior coverage. The model may receive bounded excerpts of public articles, READMEs, abstracts and HN comments with the screening request. The ranking uses editorial value (45%), interests (25%), freshness (15%), source quality (10%) and popularity (5%), with additional variety across sources.
+
+Use `/archive` to adjust topic weights, reduce similar recommendations and search up to 90 days of public history, starting with the existing cache. Opening briefs and original links affects preferences locally. Dismissals only mark linked stories as read. Personal X Home content is excluded from long-term public history. Records and preferences live next to the cache in `.history.sqlite`, with a JSON fallback for runtimes without built-in SQLite.
+
+On macOS, Board can show up to three highlights after the first active session each day or after 90 minutes away. Set `recap.enabled: false` to disable automatic highlights. Use `/?recap=1` to view today's highlights.
+
 ## Choose features independently
 
 Run `npm run setup` to inspect the Mac. The first command below previews an example with Claude Code summaries and Codex usage. The second creates a private file only if no config exists.

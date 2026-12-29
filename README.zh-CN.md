@@ -46,7 +46,7 @@ npm run -s configure -- --agent claude --lang bilingual --usage codex --ask inli
 | 想做什么 | 配置方式 |
 | --- | --- |
 | 固定在第二块屏幕 | `--screen 2`。可用 `npm run setup` 查看屏幕编号和可用尺寸。桌面图标多时调大 `display.safeMargin.right`，使用台前调度时调大 `left`。 |
-| 只看原文 | `--agent off`。默认保留最多 48 条内容，最长 7 天。 |
+| 只看原文 | `--agent off`。桌面默认保留最多 48 条内容，最长 7 天。 |
 | 生成中文标题和简报 | 先在终端登录，再选 `--agent codex`、`--agent claude` 或 `--agent agy --model 模型名`。搭配 `--lang zh` 或 `--lang bilingual`。 |
 | 使用其他命令行助手 | 用 `--agent command --binary 绝对路径` 指定可信程序。程序从标准输入读提示词，向标准输出返回要求的 JSON。固定参数写入 `llm.args` 数组。 |
 | 使用兼容 Chat Completions 的接口 | `--agent openai-compatible --base-url https://api.openai.com/v1 --model 模型名`。接口需支持 JSON 对象回复。密钥通过服务环境变量 `VOIDFEED_LLM_API_KEY` 提供。 |
@@ -66,7 +66,16 @@ npm run -s configure -- --agent claude --lang bilingual --usage codex --ask inli
 - 个人文章和分析包括 Simon Willison、Andrej Karpathy、Armin Ronacher、Sebastian Raschka 和 Interconnects。
 - 社区、论文和媒体包括 HN、GitHub Trending、Hugging Face Papers、AINews、TLDR AI、量子位和 TechCrunch AI。
 
-同一事件优先保留官方原文。开启命令行模型和降噪后，还会比较中英文标题，合并同一事件的不同报道。日报超过 72 小时不再展示。GitHub Trending 显示首次收录时间。自定义的 `sources` 列表会替换默认列表，更新旧配置时请对照示例。
+同一事件优先展示官方原文。系统会核对原文链接、引用关系、产品版本和时间。开启 AI 筛选后还会比较中英文标题和摘要，将同一事件的不同报道合在一起。简报下方保留其他报道和讨论链接。新版本、后续降价、独立实测等进展单独展示。单纯增加转载量不会推翻模型的非重磅判断。
+
+### 调整推荐和查看历史
+
+- 在[归档页](http://127.0.0.1:4173/archive)展开「阅读偏好」，可以调整七个主题。打开简报、查看原文会小幅提高相关主题的优先级。「减少类似内容」可撤销。反馈的影响在 30 天内逐渐减弱。点 × 只标记已看，同一事件已关联的报道也会隐藏，已读标记保留约 14 天。
+- 新闻重点看影响范围和可用性，开源项目看用途和成熟度，论文看实验结果和限制，文章看一手经验。普通内容按内容价值 45%、兴趣匹配 25%、时效 15%、来源 10%、热度 5% 排序，再适当错开来源，穿插其他主题的高分内容。启用模型后，部分新条目会补读公开原文、README、论文摘要或 HN 讨论，摘录随筛选请求交给已配置的模型。个人 X 首页单独筛选。
+- 「近 90 天公开记录」从启用时的缓存开始积累，支持搜索标题、摘要和相关报道。简报会参考关联的历史摘要并附原文链接。公开记录和偏好保存在缓存旁的 `.history.sqlite` 文件中。缺少内置 SQLite 的 Node.js 使用 `.history.json`。个人 X 首页不进入长期历史库。
+- macOS 检测到当天首次活跃时，分页模式可回顾过去 12 小时的重点。离开 90 分钟以上再回来时，展示离开期间最多 3 条重点，按换批周期回到信息流。没有重要更新时跳过。可在[今日回顾](http://127.0.0.1:4173/?recap=1)手动查看近 24 小时的重点。设置 `recap.enabled: false` 可关闭自动回顾。
+
+日报超过 72 小时不再展示。GitHub Trending 显示首次收录时间。自定义的 `sources` 列表会替换默认列表，更新旧配置时请对照示例。
 
 ### 锁屏时暂停用量采集和 X API 查询
 

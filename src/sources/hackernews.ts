@@ -58,6 +58,10 @@ function matchesKeywords(title: string, keywords: string[]): boolean {
   });
 }
 
+export function hnScore(points:number, weight = 1.15) {
+  return Math.min(100, Math.round((25 + 16 * Math.log10(Math.max(1,points))) * weight));
+}
+
 export class HackerNewsAdapter implements SourceAdapter {
   readonly kind = 'hackernews' as const;
 
@@ -87,9 +91,7 @@ export class HackerNewsAdapter implements SourceAdapter {
       const points = hit.points ?? minPoints;
       const comments = hit.num_comments ?? 0;
 
-      // Normalize points onto 45..95 scale
-      const rawScore = Math.min(95, 45 + Math.log10(Math.max(10, points)) * 22);
-      const score = Math.min(100, Math.round(rawScore * weight));
+      const score = hnScore(points,weight);
 
       items.push({
         id: stableId([config.id, hit.objectID]),

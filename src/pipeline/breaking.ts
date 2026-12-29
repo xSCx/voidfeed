@@ -61,26 +61,17 @@ export function evaluateBreaking(
     return {
       isBreaking: true,
       reason: item.breakingReason?.trim() || (hasMajorEntity ? '重磅动态' : '全网热议'),
-      priority: 100 + alsoCount * 15 + (hasMajorEntity ? 10 : 0) + item.score * 0.2,
+      priority: 100 + Math.min(alsoCount,2) * 2 + (hasMajorEntity ? 10 : 0) + item.score * 0.2,
     };
   }
 
-  // 2. Massive multi-source consensus (3+ independent sources) overrides even LLM rejection
-  if (alsoCount >= 2) {
-    return {
-      isBreaking: true,
-      reason: item.breakingReason?.trim() || '多源共识热点',
-      priority: 95 + alsoCount * 15 + item.score * 0.2,
-    };
-  }
-
-  // 3. Respect explicit LLM non-breaking judgment unless viral earthquake confirmed
+  // Mentions measure distribution, not independent verification.
   if (item.breakingChecked === true && item.breaking === false) {
     return { isBreaking: false, priority: 0 };
   }
 
-  // 4. Deterministic fallback when LLM has not evaluated breaking yet
-  if (alsoCount >= 1 && hasMajorEntity && hasMajorEvent) {
+  // Deterministic fallback when LLM has not evaluated breaking yet
+  if (alsoCount >= 1 && hasMajorEntity && hasMajorEvent && item.firstParty) {
     return {
       isBreaking: true,
       reason: '前沿发布 · 多源同步',

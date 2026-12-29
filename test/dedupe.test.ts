@@ -117,3 +117,50 @@ test('FeedEngine persists dismiss and restore state across restarts', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('dismissals follow normalized URLs, merged sources and restore through any representative', async t => {
+  const { mergeEvents } = await import('../src/pipeline/events.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voidfeed-dismiss-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const cfg = getDefaultConfig();
+  cfg.refresh.cacheFile = path.join(dir,'cache.json');
+  const load = (...items: SignalItem[]) => {
+    fs.writeFileSync(cfg.refresh.cacheFile, JSON.stringify({version:1, sources:[], items}));
+    return new FeedEngine(cfg);
+  };
+  const report = makeItem({id:'report', url:'https://example.com/story?utm_source=rss'});
+  const official = makeItem({id:'official', firstParty:true, sourceId:'vendor', url:'https://vendor.org/post'});
+  const updated = makeItem({...report, id:'edited', title:'Revised title', url:'https://www.example.com/story/'});
+  const other = makeItem({id:'another', url:'https://example.com/other'});
+  fs.writeFileSync(path.join(dir,'dismissed.json'), JSON.stringify({report:Date.now()}));
+  assert.equal(load(report).getVisibleItems().length, 0);
+  assert.deepEqual(load(updated,other).getVisibleItems(), [other]);
+  const merged = mergeEvents([updated, official], [[0,1]]);
+  assert.equal(load(...merged).isDismissed('official'), true);
+  const promoted = load(official, other);
+  assert.equal(promoted.getDismissedCount(),1);
+  assert.equal(promoted.restore(['official']),1);
+  assert.deepEqual(load(report,other).getVisibleItems(), [report,other]);
+  const ranked = dedupeAndRank([report, official], {
+    nowMs: Date.parse(report.fetchedAt), retentionHours: 72, maxItems:10
+  });
+  assert.equal(load(...ranked).dismiss(['official']),1);
+  assert.deepEqual(load(updated, other).getVisibleItems(),[other]);
+  assert.equal(load(updated).restore(),1);
+  assert.equal(load(official).getVisibleItems().length,1);
+});
+
+test('dismissing a release does not suppress a later version or a separate changelog section', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voidfeed-release-read-'));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const cfg = getDefaultConfig();
+  cfg.refresh.cacheFile = path.join(dir,'cache.json');
+  const entries = ['1.2.3','1.2.4'].map(id => makeItem({id, title:'Agent developer tools update v' + id,
+    url:'https://developers.openai.com/codex/changelog/#'+id}));
+  const items = dedupeAndRank(entries,{nowMs:Date.parse(entries[0].fetchedAt),retentionHours:48,maxItems:10});
+  assert.equal(items.length,2);
+  fs.writeFileSync(cfg.refresh.cacheFile, JSON.stringify({version:1, items, sources:[]}));
+  const engine = new FeedEngine(cfg);
+  assert.equal(engine.dismiss(['1.2.3']),1);
+  assert.deepEqual(new FeedEngine(cfg).getVisibleItems().map(item=>item.id),['1.2.4']);
+});

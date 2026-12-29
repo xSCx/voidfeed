@@ -1,3 +1,11 @@
+window.voidfeedFeedback = async function(action, id, preferences) {
+  const response = await fetch('/api/profile', { method:'POST', keepalive:true,
+    headers:{'Content-Type':'application/json','X-Voidfeed-Profile':'1'},
+    body:JSON.stringify({action,id,preferences}) });
+  if (!response.ok) throw new Error('无法保存偏好');
+  return response.json();
+};
+
 // The list stays mounted behind the reader so its page, filters and focus survive.
 window.createBriefReader = function createBriefReader(findItem, onChange) {
   let current = null;
@@ -99,6 +107,7 @@ window.createBriefReader = function createBriefReader(findItem, onChange) {
       if (!res.ok || (!stream && !data.ok)) throw new Error(data.reason || 'unavailable');
       showBasis(entry, data.basis);
       paint(entry, data);
+      if (data.related?.length) entry.addReferences('此前进展', data.related.map(r=>[r.url,r.date+' · '+r.source+' · '+r.title]));
       const count = [data.lead, ...data.points.map(p => p.text)].join('').replace(/\s/g, '').length;
       status.textContent = count + ' 字';
     } catch (err) {
@@ -224,7 +233,7 @@ window.createBriefReader = function createBriefReader(findItem, onChange) {
       month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false,
     })));
     const body = node('div', 'brief-body');
-    if (item.summaryZh && item.sourceId !== 'hn-ai') body.append(node('p', 'brief-preview', item.summaryZh));
+    if (item.summaryZh) body.append(node('p', 'brief-preview', item.summaryZh));
     const loading = node('div', 'brief-loading');
     loading.setAttribute('aria-hidden','true');
     loading.append(node('i',''), node('i',''), node('i',''));
@@ -233,16 +242,33 @@ window.createBriefReader = function createBriefReader(findItem, onChange) {
     const footer = node('footer', 'brief-footer');
     const retry = node('button', 'brief-action', '重试');
     retry.type = 'button';
-    const link = (url, label) => {
+    const link = (url, label, parent=footer) => {
       if (!/^https?:\/\//i.test(url || '')) return;
       const a = node('a', 'brief-action', label);
       a.href = url;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
-      footer.append(a);
+      a.addEventListener('click',()=>void window.voidfeedFeedback('original',item.id).catch(()=>{}));
+      parent.append(a);
     };
     link(item.url, '查看原文 ↗');
     if (item.discussionUrl !== item.url) link(item.discussionUrl, item.sourceId === 'hn-ai' ? 'HN 讨论 ↗' : '相关链接 ↗');
+    const linked = new Set([item.url,item.discussionUrl]);
+    const addReferences = (title, pairs) => {
+      const list = node('section','brief-references');
+      list.append(node('h3','',title));
+      for (const [url,label] of pairs) {
+        if (!url || linked.has(url)) continue;
+        linked.add(url);
+        link(url,label+' ↗',list);
+      }
+      if (list.children.length>1) scroll.append(list);
+    };
+    addReferences('其他报道与讨论', (item.reports || []).flatMap(r=>[
+      [r.discussionUrl, r.sourceId==='hn-ai' ? 'HN 讨论' : r.sourceLabel+' · 相关链接'],
+      [r.url,r.sourceLabel+' · '+r.title],
+    ]));
+    if (!item.fromExtension && !item.privateTimeline) void window.voidfeedFeedback('open',item.id).catch(()=>{});
     const basis = node('span','brief-basis');
     const bar = node('span','brief-progress');
     footer.append(retry, basis, bar);
@@ -252,7 +278,7 @@ window.createBriefReader = function createBriefReader(findItem, onChange) {
       bar.style.width = range > 1 ? Math.min(100, scroll.scrollTop / range * 100) + '%' : '0';
     };
     const siblings = Array.from(host.children).filter(el => !el.inert);
-    const entry = { item, trigger, panel, host, body, status, basis, retry, siblings,
+    const entry = { item, trigger, panel, host, body, status, addReferences, basis, retry, siblings,
       lead: node('p','brief-lead'), sections: node('div','brief-sections'),
       scrollTop: column ? null : window.scrollY };
     current = entry;
@@ -280,7 +306,7 @@ window.createBriefReader = function createBriefReader(findItem, onChange) {
 
   document.addEventListener('click', e => {
     const row = e.target.closest('article');
-    if (!row || e.target.closest('.brief-panel, a, [data-dismiss], [data-restore], .signal-dismiss')) return;
+    if (!row || e.target.closest('.brief-panel, a, [data-interest], [data-dismiss], [data-restore], .signal-dismiss')) return;
     const trigger = row.querySelector('[data-brief]');
     if (trigger) open(trigger);
   });

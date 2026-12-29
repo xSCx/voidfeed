@@ -48,7 +48,7 @@ test('partitionBreakingSignals promotes strict LLM breaking items, multi-source 
       score: 100,
     }),
     makeItem({
-      id: 'cross-release',
+      id: 'cross-release', firstParty: true, sourceId:'vendor',
       title: 'DeepSeek releases DeepSeek-R2 open weights',
       alsoOn: ['X · AINEWS'],
       score: 94,
@@ -82,7 +82,7 @@ test('partitionBreakingSignals promotes strict LLM breaking items, multi-source 
   assert.equal(evaluateBreaking(items[3], nowMs, 36).isBreaking, false);
 });
 
-test('3-source consensus overrides LLM breaking=false verdict', () => {
+test('reprints cannot override a negative editorial verdict', () => {
   const nowMs = Date.parse('2026-12-28T08:00:00.000Z');
   const item = makeItem({
     id: 'consensus',
@@ -92,7 +92,7 @@ test('3-source consensus overrides LLM breaking=false verdict', () => {
     breakingChecked: true,
   });
   const dec = evaluateBreaking(item, nowMs, 36);
-  assert.equal(dec.isBreaking, true);
+  assert.equal(dec.isBreaking, false);
 });
 
 test('unconfirmed forum claims are not promoted based on votes alone', () => {

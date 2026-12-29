@@ -18,6 +18,7 @@ interface ExtractedBullet {
   summary: string;
   url: string;
   author?: string;
+  parent?: number;
 }
 
 export function extractTwitterRecapBullets(html: string, fallbackUrl: string): ExtractedBullet[] {
@@ -29,11 +30,16 @@ export function extractTwitterRecapBullets(html: string, fallbackUrl: string): E
   const section = nextH1 ? afterStart.slice(0, nextH1.index) : afterStart;
 
   const bullets: ExtractedBullet[] = [];
-  const paragraphRegex = /<li[^>]*>\s*<p>([\s\S]*?)<\/p>/gi;
+  const paragraphRegex = /<\/li>|<li\b[^>]*>(?:\s*<p>([\s\S]*?)<\/p>)?/gi;
+  const ancestors: (number | undefined)[] = [];
   let match: RegExpExecArray | null;
 
   while ((match = paragraphRegex.exec(section)) !== null) {
+    if (match[0].startsWith('</')) { ancestors.pop(); continue; }
+    const parent = ancestors.at(-1);
+    ancestors.push(undefined);
     const pHtml = match[1];
+    if (!pHtml) continue;
     const boldMatch = /^\s*<(?:b|strong)>([\s\S]*?)<\/(?:b|strong)>\s*:?\s*([\s\S]*)$/i.exec(pHtml);
     if (!boldMatch) continue;
 
@@ -64,7 +70,11 @@ export function extractTwitterRecapBullets(html: string, fallbackUrl: string): E
     const firstSentenceMatch = /^(.{24,220}?[.!?])(?:\s|$)/.exec(cleanBody);
     const summary = truncateText(firstSentenceMatch ? firstSentenceMatch[1] : cleanBody, 170);
 
+    if (!hrefs.length && !summary) continue;
+    // Only attach detail bullets to a substantive parent, never a section title.
+    if (summary && hrefs.length) ancestors[ancestors.length-1] = parent ?? bullets.length;
     bullets.push({
+      parent,
       title: truncateText(rawTitle, 115),
       summary: summary.length >= 16 ? summary : '',
       url: normalizeUrl(chosenUrl),
@@ -100,10 +110,12 @@ export class AiNewsTwitterAdapter implements SourceAdapter {
       issuesParsed++;
       for (let i = 0; i < bullets.length; i++) {
         const b = bullets[i];
+        const parent = b.parent === undefined ? undefined : bullets[b.parent];
         const baseScore = Math.max(52, 86 - issuesParsed * 8 - i * 2);
         const combinedText = `${b.title} ${b.summary}`;
         results.push({
           id: stableId([config.id, b.url, b.title]),
+          relatedIds: parent ? [stableId([config.id, parent.url, parent.title])] : undefined,
           sourceId: config.id,
           sourceLabel: config.label,
           title: b.title,

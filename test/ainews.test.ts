@@ -29,6 +29,7 @@ test('extractTwitterRecapBullets extracts X-linked bullets from AI Twitter Recap
   assert.equal(bullets[0].url, 'https://x.com/NeelNanda5/status/2135564247140581714');
   assert.ok(!bullets[0].summary.includes('@NeelNanda5'));
   assert.equal(bullets[1].title, 'Monitoring gap');
+  assert.equal(bullets[1].parent,0);
   assert.equal(bullets[1].author, '@getsuperintel');
 });
 

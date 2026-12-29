@@ -16,6 +16,19 @@ export type DisplayTheme = 'editorial' | 'terminal';
 export type DisplayLang = 'original' | 'zh' | 'bilingual';
 export type DisplayAlign = 'center' | 'left' | 'right';
 
+export type Topic = 'coding' | 'agents' | 'models' | 'openSource' | 'products' | 'research' | 'industry';
+export type Preferences = Record<Topic, number>;
+export interface Report {
+  id: string;
+  sourceId: string;
+  sourceLabel: string;
+  url: string;
+  title: string;
+  publishedAt: string;
+  discussionUrl?: string;
+  summary?: string;
+  firstParty?: boolean;
+}
 export interface SignalItem {
   id: string;
   sourceId: string;
@@ -38,6 +51,13 @@ export interface SignalItem {
   breakingChecked?: boolean;
   tags: string[];
   alsoOn?: string[];
+  relatedIds?: string[];
+  reports?: Report[];
+  privateTimeline?: boolean;
+  category?: 'news' | 'project' | 'paper' | 'essay';
+  value?: number;
+  evidenceBasis?: string;
+  citedKeys?: string[];
   fromExtension?: boolean;
   firstParty?: boolean;
 }
@@ -150,6 +170,8 @@ export interface UsageConfig {
 }
 
 export interface VoidfeedConfig {
+  interests?: Partial<Preferences>;
+  recap?: { enabled?: boolean; awayMinutes?: number };
   ask?: 'copy' | 'ghostty-agy' | 'inline';
   server: {
     host: string;

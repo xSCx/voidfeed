@@ -6,7 +6,7 @@ import { generateJson } from '../pipeline/model.js';
 import { BriefService } from '../pipeline/brief-service.js';
 import { partitionBreakingSignals } from '../pipeline/breaking.js';
 import type { FeedEngine } from '../pipeline/engine.js';
-import type { FeedSnapshot, VoidfeedConfig } from '../types.js';
+import type { FeedSnapshot, VoidfeedConfig, Preferences } from '../types.js';
 import type { UsageService } from '../usage/service.js';
 import type { UsageSnapshot } from '../usage/types.js';
 import { watchStatus } from '../sources/x-watch.js';
@@ -207,6 +207,36 @@ export function createVoidfeedServer(
       return;
     }
 
+    if (pathname === '/api/history') {
+      const q = (reqUrl.searchParams.get('q') ?? '').toLowerCase().trim();
+      const rows = engine.history.all().filter(i=>!q || [i.title,i.titleZh,i.summary,i.summaryZh,i.sourceLabel,
+        ...(i.alsoOn ?? []),...i.tags,...(i.reports ?? []).map(r=>r.title)].join(' ').toLowerCase().includes(q));
+      const offset = Math.max(0,Number(reqUrl.searchParams.get('offset')) || 0);
+      sendJson(res,200,{total:rows.length,items:rows.slice(offset,offset+100).map(i=>({...i,dismissed:engine.isDismissed(i.id)}))});
+      return;
+    }
+
+    if (pathname === '/api/profile') {
+      if (req.method === 'GET') {
+        sendJson(res,200,engine.history.profile());
+        return;
+      }
+      if (req.method !== 'POST' || req.headers['x-voidfeed-profile'] !== '1' ||
+          (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host)) {
+        sendJson(res,403,{ok:false});
+        return;
+      }
+      void readJsonBody<{action:string;id?:string;preferences?:Preferences}>(req).then(body=>{
+        if (!body || !engine.history.change(body.action,body.id,body.preferences)) {
+          sendJson(res,400,{ok:false});
+          return;
+        }
+        if (['save','reset','less','undo'].includes(body.action)) engine.rerank();
+        sendJson(res,200,engine.history.profile());
+      }).catch(()=>sendJson(res,400,{ok:false}));
+      return;
+    }
+
     if (pathname === '/api/ask') {
       const { remoteAddress, localPort } = req.socket;
       const port = localPort === 80 ? '' : ':' + localPort;
@@ -228,7 +258,7 @@ export function createVoidfeedServer(
           sendJson(res, 400, { ok: false, reason: 'invalid' });
           return;
         }
-        const item = engine.getSnapshot().items.find(it => it.id === body.id);
+        const item = engine.lookup(body.id);
         if (!item) {
           sendJson(res, 404, { ok: false, reason: 'expired' });
           return;
@@ -267,11 +297,16 @@ export function createVoidfeedServer(
         sendJson(res, 403, { ok: false });
         return;
       }
-      const item = engine.getSnapshot().items.find(it => it.id === reqUrl.searchParams.get('id'));
+      const item = engine.lookup(reqUrl.searchParams.get('id') ?? '');
       if (!item) {
         sendJson(res, 404, { ok: false, reason: 'expired' });
         return;
       }
+      const related = engine.history.related(item).map(it=>({
+        title:it.titleZh || it.title,url:it.url,date:it.publishedAt.slice(0,10),source:it.sourceLabel,
+        summary:it.summaryZh || it.summary || '',
+      }));
+      const history = related.map(it=>[it.date,it.source,it.title,it.summary].join(' · '));
       const streaming = req.headers.accept === 'application/x-ndjson';
       const controller = new AbortController();
       const send = (event: object) => {
@@ -286,9 +321,9 @@ export function createVoidfeedServer(
         res.once('close', () => controller.abort());
         send({ type: 'start' });
       }
-      void briefs.get(item, streaming ? send : undefined, controller.signal).then(brief => {
-        if (!streaming) return sendJson(res, 200, { ok: true, ...brief });
-        send({ type: 'complete', ...brief });
+      void briefs.get(item, streaming ? send : undefined, controller.signal, history).then(brief => {
+        if (!streaming) return sendJson(res, 200, { ok: true, ...brief, related });
+        send({ type: 'complete', ...brief, related });
         res.end();
       })
         .catch(err => {
@@ -396,6 +431,7 @@ export function createVoidfeedServer(
 
       const visibleIds = new Set(items.filter(item => !engine.isDismissed(item.id)).map(item => item.id));
       sendJson(res, 200, {
+        recap: engine.recap(reqUrl.searchParams.get('recap')==='1'),
         headlineOrder: config.llm.enabled ? snap.headlines?.ids.filter(id => visibleIds.has(id)) : undefined,
         version: snap.version,
         updatedAt: snap.updatedAt,

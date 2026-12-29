@@ -44,9 +44,9 @@ export class BriefService {
     return age >= 0 && age < (['excerpt', 'discussion'].includes(brief.basis) ? 30 * 60_000 : 24 * 3600_000);
   }
 
-  async get(item: SignalItem, notify?: Listener, signal?: AbortSignal) {
+  async get(item: SignalItem, notify?: Listener, signal?: AbortSignal, history: string[] = []) {
     const llm = this.llm;
-    const key = stableId(['detail-v2', item.id, item.url, item.title,
+    const key = stableId(['detail-v3', item.id, item.url, item.title, JSON.stringify(item.reports ?? []),JSON.stringify(history),
       item.sourceId === 'hn-ai' ? '' : item.summary ?? '', llm.provider ?? '', llm.model, llm.effort ?? '']);
     const saved = this.cache.get(key);
     if (saved && this.current(saved)) return { ...saved, cached: true };
@@ -60,7 +60,7 @@ export class BriefService {
         running.latest = message;
         for (const listener of running.listeners) listener(message);
       };
-      const result = this.create(item, key, publish).finally(() => this.pending.delete(key));
+      const result = this.create(item, key, publish, history).finally(() => this.pending.delete(key));
       job = { result, listeners: new Set() };
       this.pending.set(key, job);
     }
@@ -79,11 +79,11 @@ export class BriefService {
     }
   }
 
-  private async create(item: SignalItem, key: string, publish: Listener): Promise<SavedBrief> {
+  private async create(item: SignalItem, key: string, publish: Listener, history:string[]): Promise<SavedBrief> {
     const source = await this.read(item);
     publish({ type: 'source', basis: source.basis });
     let raw = '';
-    const [brief] = await this.generate([source], this.llm, delta => {
+    const [brief] = await this.generate([history.length ? {...source, history} : source], this.llm, delta => {
       if (raw.length >= 16000) return;
       raw += delta;
       const preview = previewBrief(raw);

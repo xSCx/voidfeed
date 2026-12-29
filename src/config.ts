@@ -245,6 +245,8 @@ export function loadConfig(explicitPath?: string): { config: VoidfeedConfig; con
   });
 
   const merged: VoidfeedConfig = {
+    interests: parsed.interests,
+    recap: parsed.recap,
     server: {
       ...defaults.server,
       ...(parsed.server ?? {}),

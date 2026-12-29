@@ -1,10 +1,11 @@
+import { isPersonal } from './identity.js';
 import { Agent } from 'undici';
 import { lookup } from 'node:dns';
 import { BlockList, isIP } from 'node:net';
 import { PUBLISHERS } from '../sources/publishers.js';
 import type { SignalItem } from '../types.js';
 import { fetchText } from '../utils/http.js';
-import { isXUrl, stripHtml } from '../utils/text.js';
+import { isXUrl, stripHtml, normalizeUrl, stableId } from '../utils/text.js';
 import type { BriefSource } from './brief.js';
 
 // Built-in publishers use the same proxy as the feed. For external links
@@ -36,7 +37,13 @@ const external = new Agent({ connections: 2, connect: {
 function excerpt(text: string) {
   const normalized = text.replace(/\s+/g, ' ').trim();
   if (normalized.length <= 20000) return normalized;
-  return normalized.slice(0, 15000) + ' …[中段省略]… ' + normalized.slice(-4900);
+  return sampleText(normalized, 20000);
+}
+
+export function sampleText(text: string, max: number) {
+  if (text.length <= max) return text;
+  const mid = Math.floor(text.length / 2), part = Math.floor((max - 30) / 10);
+  return [text.slice(0,4*part),text.slice(mid-part,mid+2*part),text.slice(-3*part)].join(' …[省略]… ');
 }
 
 export function extractArticle(html: string, url: URL): string {
@@ -54,6 +61,11 @@ export function extractArticle(html: string, url: URL): string {
     if (!heading) return '';
     const body = clean.slice(heading.index + heading[0].length);
     return stripHtml(body.split(new RegExp('<h[1-' + heading[1] + ']\\b', 'i'))[0]).slice(0,6500);
+  }
+  if (url.hostname === 'github.com' && /^\/[^/]+\/[^/]+\/?$/.test(url.pathname)) {
+    // The repository header and file browser are not README content.
+    const readme = clean.match(/<article\b[^>]*class=["'][^"']*markdown-body[^"']*["'][^>]*>([\s\S]*?)<\/article>/i);
+    return readme ? excerpt(stripHtml(readme[1])) : '';
   }
   if (url.hostname === 'github.com' && url.pathname.includes('/releases/tag/')) {
     const note = clean.match(/<div\b[^>]*data-test-selector="body-content"[^>]*>([\s\S]*?)<\/div>/i);
@@ -87,14 +99,31 @@ async function loadPage(url: URL) {
   // Map only the known Codex changelog redirect. Keep the original hash for section selection.
   const changelog = url.hostname === 'developers.openai.com' && /^\/codex\/changelog\/?$/.test(url.pathname);
   return fetchText(changelog ? 'https://learn.chatgpt.com/docs/changelog' : url.href, {
-    maxBytes: changelog || url.hostname === 'openai.com' ? 7_000_000 : 2_500_000, timeoutMs: 7000, retries: 0, redirect: 'error',
+    maxBytes: changelog || ['openai.com','www.qbitai.com','techcrunch.com'].includes(url.hostname) ? 7_000_000 : 2_500_000, timeoutMs: 7000, retries: 0, redirect: 'error',
     headers: { Accept: 'text/html,application/xhtml+xml' },
     dispatcher: publishers.has(url.hostname) ? undefined : external,
   });
 }
 
+// Citation evidence is limited to official article links inside the story.
+// Store opaque match keys only. Never visit links extracted from the page.
+const officialHosts = new Set(PUBLISHERS.filter(p=>p.firstParty && p.url).map(p=>new URL(p.url!).hostname));
+export function citations(html:string) {
+  const body = html.replace(/<(script|style|aside|nav|footer|header)\b[^>]*>[\s\S]*?<\/\1>/gi,' ');
+  const keys = new Set<string>();
+  for (const match of body.matchAll(/https:\/\/[a-z0-9.-]+\/[^\s<>"'）【】]+/gi)) {
+    try {
+      const link = new URL(match[0].replace(/&amp;/g,'&'));
+      if (!officialHosts.has(link.hostname) || link.pathname.split('/').filter(Boolean).length<2 ||
+          link.port || link.username || link.password) continue;
+      keys.add('url:'+stableId([normalizeUrl(link.href)]));
+    } catch { /* Malformed citation */ }
+  }
+  return [...keys].slice(0,12);
+}
+
 async function primarySource(item: SignalItem, load: typeof loadPage): Promise<BriefSource> {
-  const post = item.sourceId === 'x-watch' || !!item.fromExtension;
+  const post = item.sourceId === 'x-watch' || isPersonal(item);
   const summary = item.sourceId === 'hn-ai' ? '' : item.summary ?? '';
   const fallback: BriefSource = {
     title: item.title, text: [item.title, summary].filter(Boolean).join(' '),
@@ -116,7 +145,10 @@ async function primarySource(item: SignalItem, load: typeof loadPage): Promise<B
       html = await load(url);
     }
     const text = extractArticle(html, url);
-    if (text.length >= 140 || (text.length >= 65 && url.pathname.includes('/releases/tag/'))) return { title: item.title, text, basis: item.sourceId === 'hf-papers' ? 'abstract' : 'article' };
+    if (text.length >= 140 || (text.length >= 65 && url.pathname.includes('/releases/tag/'))) return {
+      title: item.title, text, basis: item.sourceId === 'hf-papers' ? 'abstract' : 'article',
+      citedKeys: ['qbit','techcrunch-ai'].includes(item.sourceId) ? citations(html) : undefined,
+    };
   } catch { /* A feed excerpt is still usable, explicitly labelled as such. */ }
   return fallback;
 }
@@ -128,17 +160,27 @@ async function readDiscussion(id: string): Promise<unknown> {
   return JSON.parse(raw);
 }
 
-export async function briefSource(item: SignalItem, load = loadPage, discussion = readDiscussion): Promise<BriefSource> {
-  const source = await primarySource(item, load);
-  if (source.basis !== 'excerpt' || item.sourceId !== 'hn-ai') return source;
-  const id = item.discussionUrl?.match(/^https:\/\/news\.ycombinator\.com\/item\?id=(\d+)$/)?.[1];
-  if (!id) return source;
+async function hnComments(item: SignalItem, discussion: typeof readDiscussion) {
+  const id = [item.discussionUrl, ...(item.reports ?? []).map(r => r.discussionUrl)]
+    .map(u => u?.match(/^https:\/\/news\.ycombinator\.com\/item\?id=(\d+)$/)?.[1]).find(Boolean);
+  if (!id) return;
   try {
     const story = await discussion(id) as { id?: number; type?: string; children?: { text?: string }[] };
-    if (String(story.id) !== id || story.type !== 'story' || !Array.isArray(story.children)) return source;
-    const comments = story.children.map(c => typeof c?.text === 'string' ? stripHtml(c.text) : '')
-      .filter(text => text.length >= 80).slice(0, 8).map(text => text.slice(0, 1100));
-    if (comments.length >= 2) return { title: item.title, text: comments.join('\n---\n'), basis: 'discussion' };
-  } catch { /* Retain the labelled excerpt if the discussion is unavailable. */ }
-  return source;
+    if (String(story.id) !== id || story.type !== 'story' || !Array.isArray(story.children)) return;
+    const comments = [...new Set(story.children.map(c => typeof c?.text === 'string' ? stripHtml(c.text) : '')
+      .filter(text => text.length >= 80).slice(0, 8).map(text => text.slice(0, 1100)))];
+    if (comments.length >= 2) return comments.join('\n---\n');
+  } catch { /* A missing discussion shouldn't prevent reading the original. */ }
+}
+
+export async function briefSource(item: SignalItem, load = loadPage, discussion = readDiscussion): Promise<BriefSource> {
+  if (isPersonal(item)) return primarySource(item,load);
+  const [source, comments] = await Promise.all([primarySource(item, load), hnComments(item, discussion)]);
+  const reports = item.reports?.filter(r=>r.sourceId!=='hn-ai').slice(0,5)
+    .map(r=>[r.sourceLabel,r.publishedAt.slice(0,10),r.title,r.summary].filter(Boolean).join(' · '));
+  if (reports?.length) source.reports = reports;
+  if (comments && source.basis === 'excerpt' && item.sourceId === 'hn-ai') {
+    return {...source,text:comments,basis:'discussion'};
+  }
+  return comments ? {...source, comments} : source;
 }

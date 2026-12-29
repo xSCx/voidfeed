@@ -1,4 +1,4 @@
-import { selectBoard } from './board.js';
+import { boardPages, selectBoard } from './board.js';
 import { enableDesktopClicks } from './desktop.js';
 
 (() => {
@@ -83,6 +83,51 @@ import { enableDesktopClicks } from './desktop.js';
     safeGuide: document.getElementById('safeGuide'),
   };
 
+  // Exposure affects rotation only. Explicit dismissals belong to the server.
+  const shown = new Map();
+  const shownKey = 'voidfeed.board.shown.v1';
+  try {
+    for (const [id, time] of JSON.parse(localStorage.getItem(shownKey) || '[]')) {
+      if (typeof id === 'string' && time > Date.now() - 7 * 86400_000) shown.set(id, time);
+    }
+  } catch { /* Storage may be unavailable in a WebView. */ }
+
+  function rememberScreen(items) {
+    const now = Date.now();
+    for (const item of items) {
+      for (const id of [item.id, ...(item.relatedIds ?? [])]) {
+        shown.delete(id);
+        shown.set(id, now);
+      }
+    }
+    while (shown.size > 512) shown.delete(shown.keys().next().value);
+    try { localStorage.setItem(shownKey, JSON.stringify([...shown])); } catch { /* In-memory only. */ }
+  }
+
+  let recap = null;
+  let lastRecap = '';
+  const recapRequested = params.get('recap') === '1';
+  function acceptRecap(data) {
+    if (state.mode !== 'board' || !data || (!recapRequested && params.get('live') === '0')) return;
+    const key = recapRequested ? 'manual' : String(data.at);
+    if (key === lastRecap || (!data.ids.length && !recapRequested)) return;
+    if (!recapRequested) {
+      try {
+        if (localStorage.getItem('voidfeed.lastRecap') === key) return;
+        localStorage.setItem('voidfeed.lastRecap',key);
+      } catch { /* Session only. */ }
+    }
+    lastRecap = key;
+    recap = data;
+  }
+
+  function leaveRecap() {
+    recap = null;
+    render(false);
+  }
+
+  const pendingDismissals = new Set();
+  let feedRequest = 0;
   let deferredFeed = false;
   let deferredResize = false;
   const reader = window.createBriefReader(
@@ -190,7 +235,6 @@ import { enableDesktopClicks } from './desktop.js';
   // Measure the actual rows in this font, language, and safe area. A fixed
   // item count used to put the last headline below the Dock on short displays.
   function paginateBoard() {
-    const first = state.boardPage > 0 ? currentBoardItems()[0]?.id : null;
     const measure = document.createElement('div');
     measure.className = 'board-list board-measure';
     measure.setAttribute('aria-hidden', 'true');
@@ -199,23 +243,12 @@ import { enableDesktopClicks } from './desktop.js';
     measure.innerHTML = rows.map(item => renderRowHtml(item, true)).join('');
     els.boardStage.append(measure);
     const room = els.boardStage.clientHeight - 2;
-    const sizes = Array.from(measure.children, el => el.getBoundingClientRect().height);
+    const heights = new Map(Array.from(measure.children, (el, i) =>
+      [rows[i].id, el.getBoundingClientRect().height]));
     measure.remove();
-    const pages = [];
-    let batch = [], used = 0;
-    rows.forEach((item, i) => {
-      if (batch.length && (used + sizes[i] > room || batch.length >= limit)) {
-        pages.push(batch);
-        batch = [];
-        used = 0;
-      }
-      batch.push(item);
-      used += sizes[i];
-    });
-    if (batch.length) pages.push(batch);
-    state.boardPages = pages;
-    const anchor = pages.findIndex(page => page.some(it => it.id === first));
-    state.boardPage = anchor >= 0 ? anchor : Math.min(state.boardPage, Math.max(0, pages.length - 1));
+    const plan = boardPages(rows, heights, room, limit, state.boardPages, state.boardPage, shown);
+    state.boardPages = plan.pages;
+    state.boardPage = plan.index;
   }
 
   function totalBoardPages() {
@@ -276,7 +309,8 @@ import { enableDesktopClicks } from './desktop.js';
       parts.unshift(`<span class="lead-marker">${label}</span>`, '<span class="signal-sep">·</span>');
     }
     if (item.alsoOn && item.alsoOn.length > 0) {
-      parts.push(`<span class="signal-also">+${escapeHtml(item.alsoOn.join(' · '))}</span>`);
+      const sources = item.alsoOn.slice(0,2).join(' · ') + (item.alsoOn.length > 2 ? ' 等' + item.alsoOn.length + ' 家' : '');
+      parts.push(`<span class="signal-also">+${escapeHtml(sources)}</span>`);
     }
     if (item.author && item.sourceId !== 'hn-ai') {
       parts.push('<span class="signal-sep">·</span>');
@@ -365,9 +399,7 @@ import { enableDesktopClicks } from './desktop.js';
         if (!id || btn.disabled) return;
         btn.disabled = true;
         if (row) row.classList.add('is-dismissing');
-        setTimeout(() => {
-          void dismissIds([id]);
-        }, 180);
+        void dismissIds([id], true);
       });
     });
   }
@@ -396,7 +428,7 @@ import { enableDesktopClicks } from './desktop.js';
     const canAutoRotate =
       state.mode === 'board' &&
       state.rotateSeconds > 0 &&
-      totalBoardPages() > 1 &&
+      (recap || totalBoardPages() > 1) &&
       !state.paused &&
       !state.boardHover && !reader.active;
 
@@ -410,8 +442,23 @@ import { enableDesktopClicks } from './desktop.js';
     }, ms);
   }
 
+  let boardMarkup;
   function renderBoard(animate = false) {
     clearBoardTimer();
+    if (recap) {
+      boardMarkup = undefined;
+      const batch = state.board.rows;
+      const label = recapRequested ? '过去 24 小时' : recap.daily ? '过去 12 小时' : '离开期间';
+      els.boardList.innerHTML = '<div class="recap-title"><span>' + label + ' · ' +
+        (batch.length ? batch.length + ' 件值得关注的事' : '暂无重要更新') +
+        '</span><button class="brief-action" id="endRecap">返回信息流 →</button></div>' +
+        batch.map(item=>renderRowHtml(item)).join('');
+      document.getElementById('endRecap').onclick = leaveRecap;
+      rememberScreen(batch);
+      wireRowInteractions(els.boardList);
+      startBoardCountdown();
+      return;
+    }
     if (!state.boardPages.length) {
       els.boardList.innerHTML = '';
       return;
@@ -420,8 +467,15 @@ import { enableDesktopClicks } from './desktop.js';
     const paint = () => {
       if (reader.active) return;
       const batch = currentBoardItems();
-      els.boardList.innerHTML = batch.map(item => renderRowHtml(item)).join('');
-      wireRowInteractions(els.boardList);
+      rememberScreen(state.board.lead ? [state.board.lead, ...batch] : batch);
+      // The server often confirms the exact screen already painted on ×.
+      // Keep its click targets alive while the user dismisses the next row.
+      const markup = batch.map(item => renderRowHtml(item)).join('');
+      if (markup !== boardMarkup || !els.boardList.childElementCount) {
+        els.boardList.innerHTML = markup;
+        boardMarkup = markup;
+        wireRowInteractions(els.boardList);
+      }
       els.boardList.dataset.page = String(state.boardPage + 1);
       els.boardList.dataset.pages = String(totalBoardPages());
       startBoardCountdown();
@@ -442,6 +496,7 @@ import { enableDesktopClicks } from './desktop.js';
   }
 
   function advanceBoardPage(delta = 1) {
+    if (recap) return leaveRecap();
     const pages = totalBoardPages();
     if (pages <= 1) return;
     state.boardPage = (state.boardPage + delta + pages) % pages;
@@ -712,10 +767,18 @@ import { enableDesktopClicks } from './desktop.js';
     if (reader.active) reader.close();
     applyDisplayClasses();
     state.board = selectBoard(state.breaking, state.items, state.breakingHours, Date.now(), state.mode === 'board', state.headlineOrder);
+    if (state.mode !== 'board') recap = null;
+    if (recap) {
+      const all = [...state.breaking,...state.items];
+      const rows = recap.ids.map(id=>all.find(item=>item.id===id)).filter(Boolean);
+      if (rows.length || (recapRequested && !recap.ids.length)) {
+        state.board = { rows, expiresAt:Infinity };
+      } else recap = null;
+    }
     renderBreaking();
 
     const hasFeedItems = state.board.rows.length > 0;
-    const hasAnyItems = hasFeedItems || !els.breakingZone.hidden;
+    const hasAnyItems = !!recap || hasFeedItems || !els.breakingZone.hidden;
     els.emptyState.classList.toggle('is-hidden', hasAnyItems);
     if (!hasAnyItems) {
       if (state.dismissedCount > 0) {
@@ -727,12 +790,12 @@ import { enableDesktopClicks } from './desktop.js';
       }
     }
 
-    if (state.mode === 'board') paginateBoard();
+    if (state.mode === 'board' && !recap) paginateBoard();
     renderXStatus();
 
     clearBoardTimer();
     clearSpotlightTimer();
-    if (!hasFeedItems) {
+    if (!hasFeedItems && !recap) {
       els.boardList.innerHTML = '';
       els.streamTrack.innerHTML = '';
       els.spotlightCard.classList.remove('is-visible');
@@ -748,26 +811,41 @@ import { enableDesktopClicks } from './desktop.js';
     }
   }
 
-  async function dismissIds(ids) {
+  async function dismissIds(ids, animate = false) {
+    ids = [...new Set(ids)].filter(id => !pendingDismissals.has(id));
     if (!ids.length) return;
-    const idSet = new Set(ids);
-    state.breaking = state.breaking.filter((it) => !idSet.has(it.id));
-    state.items = state.items.filter((it) => !idSet.has(it.id));
+    for (const id of ids) pendingDismissals.add(id);
+    // An old feed response must not undo local clicks, even during the fade.
+    feedRequest++;
+    if (animate) await new Promise(resolve => setTimeout(resolve, 180));
+    state.breaking = state.breaking.filter(it => !pendingDismissals.has(it.id));
+    state.items = state.items.filter(it => !pendingDismissals.has(it.id));
     state.dismissedCount += ids.length;
-    render(state.mode === 'board' && ids.length > 1);
+    if (!reader.active) render(state.mode === 'board' && ids.length > 1);
+    else deferredFeed = true;
 
     try {
-      await fetch('/api/dismiss', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids }),
-      });
-    } catch {
-      // ignore transient error
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt) await new Promise(resolve => setTimeout(resolve, 500 * attempt));
+        try {
+          const response = await fetch('/api/dismiss', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids }),
+          });
+          if (response.ok) return;
+          if (response.status < 500) break;
+        } catch { /* Retry an idempotent dismissal on a transient disconnect. */ }
+      }
+      console.warn('Could not save read status. Reloading the feed.');
+    } finally {
+      for (const id of ids) pendingDismissals.delete(id);
+      if (!pendingDismissals.size) void loadFeed(true);
     }
   }
 
   async function restoreAll() {
+    if (pendingDismissals.size) return;
     try {
       await fetch('/api/restore', {
         method: 'POST',
@@ -775,6 +853,7 @@ import { enableDesktopClicks } from './desktop.js';
         body: JSON.stringify({}),
       });
       state.boardPage = 0;
+      state.boardPages = [];
       await loadFeed(true);
     } catch {
       // ignore
@@ -842,16 +921,20 @@ import { enableDesktopClicks } from './desktop.js';
   }
 
   async function loadFeed(preserveMode = false) {
+    if (pendingDismissals.size) return;
+    const request = ++feedRequest;
     if (reader.active) { deferredFeed = true; return; }
     try {
-      const res = await fetch('/api/feed', { cache: 'no-store' });
+      const res = await fetch(recapRequested && !lastRecap ? '/api/feed?recap=1' : '/api/feed', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
+      if (request !== feedRequest) return;
       if (reader.active) { deferredFeed = true; return; }
       if (!preserveMode) {
         mergeDisplayConfig(data.display);
         if (data.usageEnabled === false) state.showUsage = false;
       }
+      acceptRecap(data.recap);
       reader.configure(data.reader);
       els.btnUsage.hidden = data.usageEnabled === false;
       state.headlineOrder = data.headlineOrder;
@@ -934,7 +1017,7 @@ import { enableDesktopClicks } from './desktop.js';
 
   els.btnDismissBatch.addEventListener('click', () => {
     if (state.mode !== 'board') return;
-    const ids = currentBoardItems().map((it) => it.id);
+    const ids = (recap ? state.board.rows : currentBoardItems()).map((it) => it.id);
     if (ids.length > 0) {
       void dismissIds(ids);
     }

@@ -21,7 +21,7 @@ export function enableDesktopClicks() {
     if (document.body.classList.contains('reading-brief')) {
       include('.brief-panel');
     } else {
-      include('.empty-actions.is-visible button, .spotlight-dismiss, .spotlight-link');
+      include('#endRecap, .empty-actions.is-visible button, .spotlight-dismiss, .spotlight-link');
       // The animated stream is clipped to its viewport; the static board
       // leaves the gaps between stories, columns and buttons to Finder.
       include('.mode-stream .stream-viewport:has(.signal-row)');

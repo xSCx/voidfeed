@@ -76,3 +76,35 @@ test('an ordinary Trending repository cannot win by including 开源 or recordin
   }
   assert.equal(selectBoard([], [repo], 36, now).lead, undefined);
 });
+
+const { boardPages } = await import(pathToFileURL('public/board.js').href);
+const rows = (ids: string): SignalItem[] => Array.from(ids, id => item(id, 1));
+const plan = (ids: string, previous: string[], index: number, seen = new Map<string, number>()) => {
+  const pool = rows(ids);
+  const result = boardPages(pool, new Map(pool.map(it => [it.id, 1])), 4, 4, previous.map(rows), index, seen);
+  return { index: result.index, pages: result.pages.map((page: SignalItem[]) => page.map(it => it.id).join('')) };
+};
+
+test('clearing the final page starts with the oldest screen, never the preceding screen', () => {
+  const viewed = new Map(Array.from('abcdefgh', (id, i) => [id, i + 1] as const));
+  assert.deepEqual(plan('hgfedcba', ['abcd','efgh','i'], 2, viewed), { index:0, pages:['abcd','efgh'] });
+  assert.deepEqual(plan('', ['a'], 0), { index:0, pages:[] });
+});
+
+test('incoming updates keep the screen in place and fill vacancies with unseen stories first', () => {
+  const viewed = new Map(Array.from('abcdefghij', (id, i) => [id, i + 1] as const));
+  const pages = ['abcd', 'efgh', 'ij'];
+  assert.deepEqual(plan('jiakdgfhecbl', pages, 1, viewed), { index:1, pages:['abcd','efgh','klij'] });
+  assert.deepEqual(plan('jiakdgfcb', pages, 1, viewed), { index:1, pages:['abcd','fgki','j'] });
+  assert.deepEqual(plan('jibkda', pages, 1, viewed), { index:1, pages:['abd','kij'] });
+  assert.deepEqual(plan('kij', pages, 2, viewed), { index:0, pages:['ijk'] });
+  assert.deepEqual(plan('ahik', [], 0, viewed), { index:0, pages:['kahi'] });
+});
+
+test('repagination keeps each live ID once when a story changes height or source', () => {
+  const pool = rows('abcdef');
+  pool[1].relatedIds = ['old'];
+  const { pages } = boardPages(pool, new Map(pool.map(i => [i.id, i.id === 'a' ? 4 : 2])),
+    4, 4, [], 0, new Map([['old', 1]]));
+  assert.deepEqual(pages.map((page: SignalItem[]) => page.map(it => it.id).join('')), ['a','cd','ef','b']);
+});

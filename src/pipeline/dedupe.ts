@@ -1,60 +1,44 @@
-import { sameVersion } from './events.js';
-import type { SignalItem, SourceConfig } from '../types.js';
-import { jaccardSimilarity, normalizeUrl, tokenizeForSimilarity } from '../utils/text.js';
-
-function computeRankWeight(item: SignalItem, nowMs: number): number {
-  const publishedMs = Date.parse(item.publishedAt);
-  const ageHours = Number.isNaN(publishedMs)
-    ? 24
-    : Math.max(0, (nowMs - publishedMs) / 3_600_000);
-  // Half-life decay around 24h so fresh high-signal items stay near top while keeping rich variety
-  const recencyMultiplier = 1 / Math.pow(1 + ageHours / 18, 0.55);
-  const crossSourceBoost = item.alsoOn && item.alsoOn.length > 0 ? 12 : 0;
-  const mediaBoost = item.imageUrl ? 5 : 0;
-  return (item.score + (item.firstParty ? 16 : 0) + crossSourceBoost + mediaBoost) * recencyMultiplier;
-}
+import { isPersonal, mergedIds, reportsFor } from './identity.js';
+import { eventFeatures, matches } from './match.js';
+import { rankWeight, topicsOf, defaults } from './editor.js';
+import type { Preferences, SignalItem, SourceConfig } from '../types.js';
 
 export function dedupeAndRank(
   items: SignalItem[],
-  opts: { maxItems: number; retentionHours: number; nowMs?: number; sources?: SourceConfig[] }
+  opts: { maxItems: number; retentionHours: number; nowMs?: number; sources?: SourceConfig[]; interests?: Preferences; explore?: boolean }
 ): SignalItem[] {
   const nowMs = opts.nowMs ?? Date.now();
   const rules = new Map(opts.sources?.map(src => [src.id, src]));
 
-  // Filter stale items, keep highest base score first when deciding canonical representative
+  // Prefer public, original and previously established representatives.
   const eligible = items
     .filter((item) => {
       const ts = Date.parse(item.publishedAt);
       const hours = Math.min(opts.retentionHours, rules.get(item.sourceId)?.maxAgeHours ?? Infinity);
       return Number.isFinite(ts) && ts >= nowMs - hours * 3_600_000 && ts <= nowMs + 3_600_000;
     })
-    .sort((a, b) => Number(!!b.firstParty) - Number(!!a.firstParty) || b.score - a.score || Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+    .sort((a, b) => Number(isPersonal(a)) - Number(isPersonal(b)) ||
+      Number(!!b.firstParty) - Number(!!a.firstParty) ||
+      Number(!!b.reports?.length) - Number(!!a.reports?.length) ||
+      Number(a.sourceId==='hn-ai') - Number(b.sourceId==='hn-ai') ||
+      b.score - a.score || Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
 
-  const kept: Array<{ item: SignalItem; normUrl: string; tokens: Set<string> }> = [];
+  const kept: ReturnType<typeof eventFeatures>[] = [];
 
   for (const candidate of eligible) {
-    const normUrl = normalizeUrl(candidate.url);
-    const tokens = tokenizeForSimilarity(candidate.title);
-
-    let duplicateOf: (typeof kept)[number] | undefined;
-
-    for (const existing of kept) {
-      if (existing.normUrl === normUrl) {
-        duplicateOf = existing;
-        break;
-      }
-      const sim = jaccardSimilarity(existing.tokens, tokens);
-      if (sim >= 0.52 && sameVersion(existing.item.title, candidate.title)) {
-        duplicateOf = existing;
-        break;
-      }
-    }
+    const features = eventFeatures({ ...candidate });
+    const duplicateOf = kept.find(other => matches(other, features));
 
     if (duplicateOf) {
       const target = duplicateOf.item;
       // Never copy private text or authors onto a public signal sent for enrichment.
-      if (candidate.fromExtension && !target.fromExtension) continue;
-      if (candidate.id === target.id && candidate.alsoOn) {
+      if (isPersonal(candidate) !== isPersonal(target)) continue;
+      target.reports = reportsFor(target, [candidate]);
+      if (candidate.id !== target.id || candidate.relatedIds?.length) {
+        target.relatedIds = mergedIds(target, [candidate]);
+        duplicateOf.keys = eventFeatures(target).keys;
+      }
+      if (candidate.alsoOn) {
         const labels = new Set([...(target.alsoOn ?? []), ...candidate.alsoOn]);
         labels.delete(target.sourceLabel);
         target.alsoOn = [...labels];
@@ -68,13 +52,17 @@ export function dedupeAndRank(
       } else if (candidate.sourceLabel.startsWith('X · ') && !target.sourceLabel.startsWith('X · ')) {
         target.sourceLabel = candidate.sourceLabel;
       }
-      if (target.firstParty && candidate.sourceId !== target.sourceId) continue;
+      if (candidate.id !== target.id) continue;
+      if ((candidate.editorRevision ?? 0) > (target.editorRevision ?? 0)) {
+        for (const field of ['category','value','citedKeys','evidenceBasis','editorRevision','titleZh','summaryZh',
+          'breaking','breakingChecked','breakingReason'] as const) Object.assign(target, { [field]: candidate[field] });
+      }
       if (target.sourceId === 'hn-ai' && candidate.id === target.id && candidate.fetchedAt > target.fetchedAt) {
+        target.score = candidate.score;
         target.summary = candidate.summary;
         target.fetchedAt = candidate.fetchedAt;
       }
-      // Preserve previously enriched Chinese text, breaking verdict, and resolved media if present on either copy
-      if (candidate.id === target.id && candidate.editorRevision) target.editorRevision = candidate.editorRevision;
+      // Preserve translated text and media for another fetch of this same item.
       if (!target.titleZh && candidate.titleZh) target.titleZh = candidate.titleZh;
       if (!target.summaryZh && candidate.summaryZh) target.summaryZh = candidate.summaryZh;
       if (!target.summary && candidate.summary) target.summary = candidate.summary;
@@ -95,17 +83,15 @@ export function dedupeAndRank(
       continue;
     }
 
-    kept.push({
-      item: { ...candidate },
-      normUrl,
-      tokens,
-    });
+    kept.push(features);
   }
 
+  const weights = new Map(kept.map(({item}) => [item, rankWeight(item, nowMs, opts.interests)]));
+  const weight = (item: SignalItem) => weights.get(item)!;
   const sourceCounts = new Map<string, number>();
   const ranked = kept
     .map((entry) => entry.item)
-    .sort((a, b) => computeRankWeight(b, nowMs) - computeRankWeight(a, nowMs))
+    .sort((a, b) => weight(b) - weight(a) || Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
     .filter(it => {
       const count = sourceCounts.get(it.sourceId) ?? 0;
       if (count >= (rules.get(it.sourceId)?.poolLimit ?? Infinity)) return false;
@@ -118,8 +104,12 @@ export function dedupeAndRank(
   const interleaved: SignalItem[] = [];
   while (ranked.length) {
     const recent = new Set(interleaved.slice(-4).map(it => it.sourceId));
-    const floor = computeRankWeight(ranked[0], nowMs) * 0.62;
-    const next = ranked.findIndex(it => !recent.has(it.sourceId) && computeRankWeight(it, nowMs) >= floor);
+    const floor = weight(ranked[0]) * 0.62;
+    // Reserve occasional discovery slots for well-supported, less familiar subjects.
+    const discovery = opts.explore && interleaved.length % 10 === 9
+      ? ranked.findIndex(it => (it.value ?? 0) >= 70 && !recent.has(it.sourceId) &&
+        topicsOf(it).every(topic => (opts.interests ?? defaults)[topic] < 75) && weight(it) >= floor) : -1;
+    const next = discovery >= 0 ? discovery : ranked.findIndex(it => !recent.has(it.sourceId) && weight(it) >= floor);
     const last = interleaved.at(-1)?.sourceId;
     const alternate = next >= 0 ? next : ranked.findIndex(it => it.sourceId !== last);
     interleaved.push(ranked.splice(Math.max(0, alternate), 1)[0]);

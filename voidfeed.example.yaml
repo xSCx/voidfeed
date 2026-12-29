@@ -11,6 +11,22 @@ refresh:
   retentionHours: 168
   cacheFile: ~/.voidfeed/cache.json
 
+# Set the starting topic weights here (0-100). Changes saved in /archive
+# take precedence. Reset there to return to these values.
+interests:
+  coding: 95
+  agents: 90
+  models: 95
+  openSource: 82
+  products: 75
+  research: 68
+  industry: 25
+
+# Board highlights after the first active session of the day or a long absence.
+recap:
+  enabled: true
+  awayMinutes: 90
+
 display:
   screen: 1  # Native desktop, 1 = primary. Run npm run setup to list screens.
   # board: calm static page of 5 signals with periodic rotation + dismiss / next batch (recommended)

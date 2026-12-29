@@ -63,7 +63,24 @@
         </div>
       </section>
 
+      <details class="source-details preferences" id="preferences">
+        <summary>阅读偏好</summary>
+        <p>分值越高，这类内容越靠前。打开简报和原文会小幅提高相关主题的分值，标为已看不影响偏好。调整记录仅保存在本机。</p>
+        <form id="interestForm">
+          <div id="interestGrid"></div>
+          <button class="pill" type="submit">保存偏好</button>
+          <button class="pill" type="button" id="resetProfile">重置偏好和阅读反馈</button>
+          <span id="preferenceStatus" role="status"></span>
+        </form>
+      </details>
+
       <section class="archive-toolbar">
+        <div class="archive-pills archive-tabs">
+          <button class="pill is-active" id="currentTab">当前信息流</button>
+          <button class="pill" id="historyTab">近 90 天公开记录</button>
+          <a class="pill" href="/?recap=1">今日回顾 ↗</a>
+          <span id="archiveCount"></span>
+        </div>
         <input
           class="archive-search"
           id="searchInput"
@@ -80,12 +97,48 @@
       </details>
 
       <main class="archive-list" id="archiveList"></main>
+      <button class="pill" id="moreHistory" hidden>继续加载</button>
     </div>
 
     <script src="/brief.js"></script>
     <script>
       (() => {
-        let allItems = [];
+        let allItems = [], historyMode=false, loadVersion=0, searchTimer;
+        let less = new Set();
+        const byId = id=>document.getElementById(id);
+        const categories = {coding:'AI 编程',agents:'智能体与工作流',models:'模型与能力',openSource:'开源项目',
+          products:'产品与商业化',research:'论文与研究',industry:'融资与并购'};
+        function showProfile(data) {
+          less=new Set(data.less);
+          byId('interestGrid').innerHTML=Object.entries(categories).map(([key,label])=>
+            `<label>${label}<input aria-label="${label}" type="range" name="${key}" min="0" max="100" value="${data.base[key]}">
+              <output>${data.base[key]}</output><small>当前 ${data.effective[key]}</small></label>`).join('');
+        }
+        byId('interestGrid').oninput=e=>{e.target.nextElementSibling.value=e.target.value};
+        async function change(action,id,prefs) {
+          const status=byId('preferenceStatus');
+          try {
+            showProfile(await window.voidfeedFeedback(action,id,prefs));
+            status.textContent='已更新';
+            await load();
+          } catch {status.textContent='更新失败，请重试'}
+        }
+        byId('interestForm').onsubmit=e=>{
+          e.preventDefault();
+          const prefs=Object.fromEntries([...new FormData(e.target)].map(([key,v])=>[key,Number(v)]));
+          void change('save',undefined,prefs);
+        };
+        byId('resetProfile').onclick=()=>{ if(confirm('恢复默认偏好并清除本机阅读反馈？已读记录不会改变。')) void change('reset') };
+        byId('currentTab').onclick=()=>switchScope(false);
+        byId('historyTab').onclick=()=>switchScope(true);
+        byId('moreHistory').onclick=()=>void load(true);
+        function switchScope(history) {
+          historyMode=history;
+          activeSource='all';
+          byId('currentTab').classList.toggle('is-active',!history);
+          byId('historyTab').classList.toggle('is-active',history);
+          void load();
+        }
         let pendingUpdate = false;
         const reader = window.createBriefReader(id => allItems.find(it => it.id === id), open => {
           if (!open && pendingUpdate) { pendingUpdate = false; void load(); }
@@ -364,8 +417,8 @@
           if (reader.active) reader.close();
           const filtered = allItems.filter((item) => {
             if (activeSource !== 'all' && item.sourceLabel !== activeSource) return false;
-            if (!query) return true;
-            const hay = `${item.title} ${item.summary || ''} ${item.titleZh || ''} ${item.author || ''} ${item.sourceLabel} ${(item.tags || []).join(' ')}`.toLowerCase();
+            if (!query || historyMode) return true;
+            const hay = `${item.title} ${item.summary || ''} ${item.summaryZh || ''} ${item.titleZh || ''} ${(item.alsoOn || []).join(' ')} ${item.author || ''} ${item.sourceLabel} ${(item.tags || []).join(' ')}`.toLowerCase();
             return hay.includes(query);
           });
 
@@ -417,6 +470,7 @@
                       <a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">查看原文 ↗</a>
                       ${discuss}
                       ${toggleBtn}
+                      ${item.fromExtension || item.privateTimeline ? '' : `<button type="button" data-interest="${esc(item.id)}">${less.has(item.id) ? '撤销减少推荐' : '减少类似内容'}</button>`}
                     </div>
                   </div>
                   ${thumb}
@@ -425,6 +479,13 @@
             })
             .join('');
 
+          listEl.querySelectorAll('[data-interest]').forEach(b=>{
+            const id=b.dataset.interest;
+            b.onclick=()=>void change(less.has(id)?'undo':'less',id);
+          });
+          listEl.querySelectorAll('.archive-item-actions a').forEach(a=>{
+            a.onclick=()=>void window.voidfeedFeedback('original',a.closest('article').querySelector('[data-brief]').dataset.brief).catch(()=>{});
+          });
           listEl.querySelectorAll('button[data-dismiss]').forEach((b) => {
             b.addEventListener('click', async () => {
               await fetch('/api/dismiss', {
@@ -447,9 +508,22 @@
           });
         }
 
-        async function load() {
-          const res = await fetch('/api/feed?includeDismissed=1', { cache: 'no-store' });
-          const data = await res.json();
+        async function load(append=false) {
+          const request=++loadVersion;
+          const offset=append ? allItems.length : 0;
+          const url=historyMode ? '/api/history?offset='+offset+'&q='+encodeURIComponent(query) : '/api/feed?includeDismissed=1';
+          const res = await fetch(url,{cache:'no-store'});
+          const data=await res.json();
+          if (request!==loadVersion) return;
+          if (reader.active) {pendingUpdate=true;return}
+          byId('moreHistory').hidden=!historyMode || offset+data.items.length>=data.total;
+          byId('archiveCount').textContent=(data.total ?? data.items.length)+' 条';
+          if (historyMode) {
+            allItems=append ? allItems.concat(data.items) : data.items;
+            renderPills();
+            renderList();
+            return;
+          }
           lastVersion = data.version;
           reader.configure(data.reader);
           allItems = data.items || [];
@@ -492,7 +566,7 @@
         const events = new EventSource('/api/events');
         events.addEventListener('x-status', () => void loadXStatus());
         events.addEventListener('update', (e) => {
-          if (JSON.parse(e.data).version === lastVersion) return;
+          if (historyMode || JSON.parse(e.data).version === lastVersion) return;
           if (reader.active) pendingUpdate = true;
           else void load();
         });
@@ -517,7 +591,11 @@
 
         searchEl.addEventListener('input', (e) => {
           query = e.target.value.trim().toLowerCase();
-          renderList();
+          clearTimeout(searchTimer);
+          if (historyMode) {
+            activeSource='all';
+            searchTimer=setTimeout(()=>void load(),180);
+          } else renderList();
         });
 
         refreshBtn.addEventListener('click', async () => {
@@ -530,7 +608,7 @@
           }
         });
 
-        void load();
+        fetch('/api/profile').then(r=>r.json()).then(showProfile).finally(()=>void load());
         void loadUsage(false);
       })();
     </script>
