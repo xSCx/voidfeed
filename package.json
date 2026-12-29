@@ -1,7 +1,7 @@
 {
   "name": "voidfeed",
-  "version": "0.1.0",
-  "description": "Minimalist pitch-black ambient AI & X/Twitter signal feed wallpaper for macOS Plash.",
+  "version": "0.2.0",
+  "description": "A quiet macOS desktop feed with optional AI briefs and local agent usage.",
   "keywords": [
     "plash",
     "wallpaper",
@@ -25,7 +25,7 @@
   "author": "xSCx",
   "type": "module",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.12.0"
   },
   "bin": {
     "voidfeed": "./dist/cli.js"
@@ -35,6 +35,7 @@
   "files": [
     "dist",
     "public",
+    "chrome-extension",
     "scripts",
     "voidfeed.example.yaml",
     "README.md",
@@ -42,13 +43,17 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && chmod +x dist/cli.js",
+    "configure": "node scripts/configure.mjs",
+    "setup": "node scripts/setup.mjs",
+    "build": "tsc -p tsconfig.json && chmod +x dist/cli.js && sh scripts/build-session.sh",
     "start": "node dist/cli.js start",
     "fetch": "node dist/cli.js fetch",
     "dev": "npm run build && node dist/cli.js start",
     "test": "tsc -p tsconfig.test.json && node --test .test-dist/test/*.test.js",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
-    "clean": "rm -rf dist .test-dist"
+    "clean": "rm -rf dist .test-dist",
+    "build:desktop": "npm run build && bash scripts/build-desktop.sh",
+    "desktop": "npm run build:desktop && node scripts/desktop.mjs"
   },
   "dependencies": {
     "undici": "^7.16.0",

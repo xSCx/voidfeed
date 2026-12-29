@@ -115,8 +115,7 @@ export class GitHubVelocityAdapter implements SourceAdapter {
 
     const parsed = parseGitHubTrendingHtml(html);
     const now = new Date().toISOString();
-    // Trending is a daily aggregate rather than a just-published event; anchor ~4h ago so it blends evenly with live X/HN/papers
-    const dailyAnchor = new Date(Date.now() - 4 * 3_600_000).toISOString();
+    // Trending has no publication date. The feed keeps the earliest observed time.
     const items: SignalItem[] = [];
 
     for (const repo of parsed) {
@@ -143,7 +142,7 @@ export class GitHubVelocityAdapter implements SourceAdapter {
         summary: parts.join(' · ') || undefined,
         author: `@${repo.fullName.split('/')[0]}`,
         url: repo.url,
-        publishedAt: dailyAnchor,
+        publishedAt: now,
         fetchedAt: now,
         score: Math.min(100, Math.round(rawScore * weight)),
         hot: repo.starsToday >= 500,

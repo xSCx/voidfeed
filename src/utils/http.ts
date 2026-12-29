@@ -47,6 +47,9 @@ export interface HttpOptions {
   headers?: Record<string, string>;
   timeoutMs?: number;
   retries?: number;
+  redirect?: 'follow' | 'error';
+  maxBytes?: number;
+  dispatcher?: Dispatcher;
 }
 
 export async function fetchText(url: string, opts: HttpOptions = {}): Promise<string> {
@@ -60,11 +63,11 @@ export async function fetchText(url: string, opts: HttpOptions = {}): Promise<st
     try {
       const res = await undiciFetch(url, {
         method: 'GET',
-        redirect: 'follow',
+        redirect: opts.redirect ?? 'follow',
         signal: controller.signal,
-        dispatcher: getDispatcher(url),
+        dispatcher: opts.dispatcher ?? getDispatcher(url),
         headers: {
-          'User-Agent': 'voidfeed/0.1 (+https://github.com/xSCx/voidfeed)',
+          'User-Agent': 'voidfeed/0.2 (+https://github.com/xSCx/voidfeed)',
           Accept: 'application/json, application/rss+xml, application/atom+xml, application/xml, text/xml, */*',
           ...opts.headers,
         },
@@ -72,7 +75,16 @@ export async function fetchText(url: string, opts: HttpOptions = {}): Promise<st
       if (!res.ok) {
         throw new Error(`HTTP ${res.status} ${res.statusText}`);
       }
-      return await res.text();
+      if (!opts.maxBytes) return await res.text();
+      const chunks: Buffer[] = [];
+      let size = 0;
+      if (!res.body) return '';
+      for await (const chunk of res.body) {
+        size += chunk.byteLength;
+        if (size > opts.maxBytes) throw new Error('Response too large');
+        chunks.push(Buffer.from(chunk));
+      }
+      return Buffer.concat(chunks).toString('utf8');
     } catch (err) {
       lastErr = err;
       if (attempt < retries) {
@@ -137,18 +149,18 @@ export async function postJson<T>(
   try {
     const res = await undiciFetch(url, {
       method: 'POST',
+      redirect: opts.redirect ?? 'error',
       signal: controller.signal,
       dispatcher: getDispatcher(url),
       headers: {
         'Content-Type': 'application/json',
-        'User-Agent': 'voidfeed/0.1 (+https://github.com/xSCx/voidfeed)',
+        'User-Agent': 'voidfeed/0.2 (+https://github.com/xSCx/voidfeed)',
         ...opts.headers,
       },
       body: JSON.stringify(body),
     });
     if (!res.ok) {
-      const errBody = await res.text().catch(() => '');
-      throw new Error(`HTTP ${res.status}: ${errBody.slice(0, 200)}`);
+      throw new Error(`HTTP ${res.status}`);
     }
     return (await res.json()) as T;
   } finally {

@@ -10,3 +10,17 @@ voidfeed.local.yaml
 *.log
 .DS_Store
 Thumbs.db
+voidfeed.yml
+voidfeed.local.yml
+*.pem
+*.key
+*.p12
+*.mobileprovision
+*.jsonl
+*.tgz
+.cache/
+cache.json*
+dismissed.json
+x-state.json
+x-profile/
+x-watch-reads.json

@@ -1,11 +1,20 @@
+import { selectBoard } from './board.js';
+import { enableDesktopClicks } from './desktop.js';
+
 (() => {
   const params = new URLSearchParams(window.location.search);
 
   const state = {
+    breaking: [],
+    breakingHours: 36,
+    headlineOrder: undefined,
+    board: null,
     items: [],
     totalCount: 0,
     dismissedCount: 0,
     updatedAt: null,
+    usage: null,
+    xStatus: null,
     mode: 'board',
     theme: 'editorial',
     lang: 'zh',
@@ -16,21 +25,23 @@
     spotlightSeconds: 14,
     showStatusBar: true,
     showImages: true,
+    showUsage: false,
     paused: false,
     boardPage: 0,
+    boardPages: [],
     boardHover: false,
     boardTimer: null,
     spotlightIndex: 0,
     spotlightHover: false,
     spotlightTimer: null,
-    safeMargin: { top: 56, bottom: 84, left: 64, right: 64 },
+    safeMargin: { top: 32, bottom: 44, left: 40, right: 40 },
   };
 
   const els = {
+    breakingZone: document.getElementById('breakingZone'),
+    breakingList: document.getElementById('breakingList'),
     boardStage: document.getElementById('boardStage'),
     boardList: document.getElementById('boardList'),
-    boardTimerBar: document.getElementById('boardTimerBar'),
-    boardTimerFill: document.getElementById('boardTimerFill'),
     streamViewport: document.getElementById('streamViewport'),
     streamTrack: document.getElementById('streamTrack'),
     spotlightStage: document.getElementById('spotlightStage'),
@@ -51,15 +62,50 @@
     btnEmptyRefresh: document.getElementById('btnEmptyRefresh'),
     btnEmptyRestore: document.getElementById('btnEmptyRestore'),
     ambientHud: document.getElementById('ambientHud'),
-    statusClock: document.getElementById('statusClock'),
-    statusMeta: document.getElementById('statusMeta'),
     btnNextBatch: document.getElementById('btnNextBatch'),
     btnDismissBatch: document.getElementById('btnDismissBatch'),
     btnPause: document.getElementById('btnPause'),
     btnMode: document.getElementById('btnMode'),
     btnLang: document.getElementById('btnLang'),
     btnImages: document.getElementById('btnImages'),
+    btnUsage: document.getElementById('btnUsage'),
+    btnXAuth: document.getElementById('btnXAuth'),
+    usageZone: document.getElementById('usageZone'),
+    btnUsageRefresh: document.getElementById('btnUsageRefresh'),
+    totalTodayUsd: document.getElementById('totalTodayUsd'),
+    totalTodayTok: document.getElementById('totalTodayTok'),
+    total30dUsd: document.getElementById('total30dUsd'),
+    total30dTok: document.getElementById('total30dTok'),
+    usageProviders: document.getElementById('usageProviders'),
+    xRailDot: document.getElementById('xRailDot'),
+    xRailText: document.getElementById('xRailText'),
+    xRailAction: document.getElementById('xRailAction'),
+    safeGuide: document.getElementById('safeGuide'),
   };
+
+  let deferredFeed = false;
+  let deferredResize = false;
+  const reader = window.createBriefReader(
+    id => [...state.breaking, ...state.items].find(item => item.id === id),
+    open => {
+      if (open) {
+        clearBoardTimer();
+        clearSpotlightTimer();
+        els.spotlightBarFill.style.transition = 'none';
+        els.spotlightBarFill.style.width = '0%';
+        return;
+      }
+      if (deferredFeed) {
+        deferredFeed = false;
+        void loadFeed(true);
+      }
+      if (deferredResize) {
+        deferredResize = false;
+        render(false);
+      } else if (state.mode === 'board') startBoardCountdown();
+      else if (state.mode === 'spotlight') startSpotlightCountdown();
+    }
+  );
 
   function escapeHtml(str) {
     return String(str ?? '')
@@ -72,7 +118,9 @@
 
   function relativeTime(iso) {
     if (!iso) return '';
-    const diffSec = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000));
+    const ts = Date.parse(iso);
+    if (!Number.isFinite(ts) || ts <= 0) return '';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
     if (diffSec < 60) return 'NOW';
     const mins = Math.floor(diffSec / 60);
     if (mins < 60) return `${mins}M`;
@@ -82,17 +130,43 @@
     return `${days}D`;
   }
 
+  function formatTokens(n) {
+    const val = Number(n) || 0;
+    if (val >= 1e9) return `${(val / 1e9).toFixed(2)}B`;
+    if (val >= 1e6) return `${(val / 1e6).toFixed(val >= 1e8 ? 0 : 1)}M`;
+    if (val >= 1e3) return `${(val / 1e3).toFixed(val >= 1e5 ? 0 : 1)}K`;
+    return String(Math.round(val));
+  }
+
+  function formatUsd(n) {
+    const val = Number(n) || 0;
+    if (val >= 1000) return `$${Math.round(val).toLocaleString('en-US')}`;
+    if (val >= 100) return `$${val.toFixed(0)}`;
+    if (val >= 10) return `$${val.toFixed(1)}`;
+    return `$${val.toFixed(2)}`;
+  }
+
+  function formatResetTime(iso) {
+    const d = new Date(iso);
+    if (!iso || !Number.isFinite(d.getTime())) return '';
+    if (d.getTime() <= Date.now()) return '等待同步';
+    const date = d.toDateString() === new Date().toDateString() ? '今天' : (d.getMonth() + 1) + '月' + d.getDate() + '日';
+    const pad = x => String(x).padStart(2, '0');
+    return date + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ' 重置';
+  }
+
   function proxyImageUrl(raw) {
     return `/api/image?url=${encodeURIComponent(raw)}`;
   }
 
   function pickCopy(item) {
     const hasZhSummary = Boolean(item.summaryZh);
+    const shortPost = item.sourceId === 'x-watch' && !item.summary && item.title.length <= 70;
     const hasZhTitle = Boolean(item.titleZh);
     if (state.lang === 'zh' && (hasZhTitle || hasZhSummary)) {
       return {
         primary: item.titleZh || item.summaryZh,
-        secondary: hasZhTitle && hasZhSummary ? item.summaryZh : '',
+        secondary: shortPost ? item.title : hasZhTitle && hasZhSummary ? item.summaryZh : '',
         subClass: 'is-zh-summary',
         originalRef: '',
       };
@@ -100,7 +174,7 @@
     if (state.lang === 'bilingual' && (hasZhTitle || hasZhSummary)) {
       return {
         primary: item.titleZh || item.summaryZh,
-        secondary: hasZhTitle && hasZhSummary ? item.summaryZh : '',
+        secondary: hasZhTitle && hasZhSummary && !shortPost ? item.summaryZh : '',
         subClass: 'is-zh-summary',
         originalRef: item.title,
       };
@@ -113,24 +187,43 @@
     };
   }
 
-  function effectivePageSize() {
-    const h = window.innerHeight;
-    if (h < 680) return Math.min(state.pageSize, 3);
-    if (h < 820) return Math.min(state.pageSize, 4);
-    return state.pageSize;
+  // Measure the actual rows in this font, language, and safe area. A fixed
+  // item count used to put the last headline below the Dock on short displays.
+  function paginateBoard() {
+    const first = state.boardPage > 0 ? currentBoardItems()[0]?.id : null;
+    const measure = document.createElement('div');
+    measure.className = 'board-list board-measure';
+    measure.setAttribute('aria-hidden', 'true');
+    const rows = state.board.rows;
+    const limit = Math.max(1, state.pageSize - Number(!!state.board.lead));
+    measure.innerHTML = rows.map(item => renderRowHtml(item, true)).join('');
+    els.boardStage.append(measure);
+    const room = els.boardStage.clientHeight - 2;
+    const sizes = Array.from(measure.children, el => el.getBoundingClientRect().height);
+    measure.remove();
+    const pages = [];
+    let batch = [], used = 0;
+    rows.forEach((item, i) => {
+      if (batch.length && (used + sizes[i] > room || batch.length >= limit)) {
+        pages.push(batch);
+        batch = [];
+        used = 0;
+      }
+      batch.push(item);
+      used += sizes[i];
+    });
+    if (batch.length) pages.push(batch);
+    state.boardPages = pages;
+    const anchor = pages.findIndex(page => page.some(it => it.id === first));
+    state.boardPage = anchor >= 0 ? anchor : Math.min(state.boardPage, Math.max(0, pages.length - 1));
   }
 
   function totalBoardPages() {
-    const size = Math.max(1, effectivePageSize());
-    return Math.max(1, Math.ceil(state.items.length / size));
+    return Math.max(1, state.boardPages.length);
   }
 
   function currentBoardItems() {
-    const size = Math.max(1, effectivePageSize());
-    const pages = totalBoardPages();
-    state.boardPage = ((state.boardPage % pages) + pages) % pages;
-    const start = state.boardPage * size;
-    return state.items.slice(start, start + size);
+    return state.boardPages[state.boardPage] || [];
   }
 
   function applyDisplayClasses() {
@@ -146,6 +239,7 @@
     );
     document.body.classList.add(`mode-${state.mode}`, `theme-${state.theme}`, `align-${state.align}`);
     document.body.classList.toggle('is-paused', state.paused);
+    document.body.classList.toggle('has-usage', state.showUsage);
 
     const rootStyle = document.documentElement.style;
     rootStyle.setProperty('--safe-top', `${state.safeMargin.top}px`);
@@ -154,12 +248,14 @@
     rootStyle.setProperty('--safe-right', `${state.safeMargin.right}px`);
 
     els.ambientHud.classList.toggle('is-hidden', !state.showStatusBar);
+    els.safeGuide.hidden = params.get('safeGuide') !== '1';
 
     const modeLabels = { board: '分页', spotlight: '单条', stream: '滚动' };
     const langLabels = { zh: '中文', bilingual: '双语', original: 'EN' };
     els.btnMode.textContent = modeLabels[state.mode] || '分页';
     els.btnLang.textContent = langLabels[state.lang] || '中文';
     els.btnImages.textContent = state.showImages ? '配图:开' : '配图:关';
+    els.btnUsage.textContent = state.showUsage ? '用量:开' : '用量:关';
     els.btnPause.textContent = state.paused ? '继续' : '暂停';
 
     const showBatchControls = state.mode === 'board' || state.mode === 'spotlight';
@@ -168,31 +264,33 @@
     els.btnDismissBatch.style.display = state.mode === 'board' ? 'inline-block' : 'none';
   }
 
-  function buildMetaHtml(item, includeDot) {
+  function buildMetaHtml(item, includeDot, isLead) {
     const parts = [];
     if (includeDot) {
-      parts.push(`<span class="spotlight-dot ${item.hot ? 'is-hot' : ''}"></span>`);
+      parts.push(`<span class="spotlight-dot ${item.hot || item.breaking ? 'is-hot' : ''}"></span>`);
     }
-    parts.push(`<span class="signal-source">${escapeHtml(item.sourceLabel)}</span>`);
+    const isX = String(item.sourceLabel || '').startsWith('X');
+    parts.push(`<span class="signal-source ${isX ? 'is-x' : ''}">${escapeHtml(item.sourceLabel)}</span>`);
+    if (isLead) {
+      const label = state.board.kind === 'digest' ? '过去 24 小时' : '重点';
+      parts.unshift(`<span class="lead-marker">${label}</span>`, '<span class="signal-sep">·</span>');
+    }
     if (item.alsoOn && item.alsoOn.length > 0) {
       parts.push(`<span class="signal-also">+${escapeHtml(item.alsoOn.join(' · '))}</span>`);
     }
-    if (item.author) {
+    if (item.author && item.sourceId !== 'hn-ai') {
       parts.push('<span class="signal-sep">·</span>');
       parts.push(`<span class="signal-author">${escapeHtml(item.author)}</span>`);
     }
-    const rel = relativeTime(item.publishedAt);
+    const rel = item.sourceId === 'github-ai' ? '今日趋势' : relativeTime(item.publishedAt);
     if (rel) {
       parts.push('<span class="signal-sep">·</span>');
       parts.push(`<span>${escapeHtml(rel)}</span>`);
     }
-    if (!includeDot) {
-      parts.push('<span class="signal-ext">↗</span>');
-    }
     return parts.join('');
   }
 
-  function renderRowHtml(item) {
+  function renderRowHtml(item, measuring = false) {
     const copy = pickCopy(item);
     const subHtml = copy.secondary
       ? `<p class="signal-sub ${copy.subClass}">${escapeHtml(copy.secondary)}</p>`
@@ -200,21 +298,43 @@
     const origHtml = copy.originalRef
       ? `<p class="signal-sub is-original-sub">${escapeHtml(copy.originalRef)}</p>`
       : '';
-    const imgHtml =
-      state.showImages && item.imageUrl
-        ? `<div class="signal-thumb-wrap"><img class="signal-thumb" src="${escapeHtml(proxyImageUrl(item.imageUrl))}" alt="" /></div>`
-        : '';
+    const thumbnail = measuring ? '' : `<img class="signal-thumb" src="${escapeHtml(proxyImageUrl(item.imageUrl || ''))}" alt="" />`;
+    const imgHtml = state.showImages && item.imageUrl ? `<div class="signal-thumb-wrap">${thumbnail}</div>` : '';
     return `
       <article class="signal-row ${item.hot ? 'is-hot' : ''}" data-id="${escapeHtml(item.id)}">
-        <a class="signal-link" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
+        <button type="button" class="signal-link brief-trigger" data-brief="${escapeHtml(item.id)}" aria-expanded="false">
           <div class="signal-main">
-            <div class="signal-meta">${buildMetaHtml(item, false)}</div>
+            <div class="signal-meta">${buildMetaHtml(item, false, false)}</div>
             <h2 class="signal-title">${escapeHtml(copy.primary)}</h2>
             ${subHtml}
             ${origHtml}
           </div>
           ${imgHtml}
-        </a>
+        </button>
+        <button class="signal-dismiss" type="button" data-dismiss="${escapeHtml(item.id)}" title="标为已看" aria-label="Mark as read">×</button>
+      </article>
+    `;
+  }
+
+  function renderBreakingRowHtml(item) {
+    const copy = pickCopy(item);
+    const subHtml = copy.secondary
+      ? `<p class="breaking-sub">${escapeHtml(copy.secondary)}</p>`
+      : '';
+    const imgHtml =
+      state.showImages && item.imageUrl
+        ? `<div class="signal-thumb-wrap"><img class="signal-thumb" src="${escapeHtml(proxyImageUrl(item.imageUrl))}" alt="" /></div>`
+        : '';
+    return `
+      <article class="breaking-item" data-id="${escapeHtml(item.id)}">
+        <button type="button" class="breaking-link brief-trigger" data-brief="${escapeHtml(item.id)}" aria-expanded="false">
+          <div class="breaking-main">
+            <div class="signal-meta">${buildMetaHtml(item, false, true)}</div>
+            <h2 class="breaking-title">${escapeHtml(copy.primary)}</h2>
+            ${subHtml}
+          </div>
+          ${imgHtml}
+        </button>
         <button class="signal-dismiss" type="button" data-dismiss="${escapeHtml(item.id)}" title="标为已看" aria-label="Mark as read">×</button>
       </article>
     `;
@@ -241,8 +361,9 @@
         e.preventDefault();
         e.stopPropagation();
         const id = btn.dataset.dismiss;
-        const row = btn.closest('.signal-row');
-        if (!id) return;
+        const row = btn.closest('.signal-row, .breaking-item');
+        if (!id || btn.disabled) return;
+        btn.disabled = true;
         if (row) row.classList.add('is-dismissing');
         setTimeout(() => {
           void dismissIds([id]);
@@ -251,7 +372,17 @@
     });
   }
 
-  /* ---------- Board Mode ---------- */
+  /* ---------- Zone 1: Breaking News ---------- */
+
+  function renderBreaking() {
+    const { lead, kind } = state.board;
+    els.breakingZone.hidden = !lead;
+    els.breakingZone.dataset.kind = kind || '';
+    els.breakingList.innerHTML = lead ? renderBreakingRowHtml(lead) : '';
+    if (lead) wireRowInteractions(els.breakingList);
+  }
+
+  /* ---------- Zone 2: Feed Modes ---------- */
 
   function clearBoardTimer() {
     if (state.boardTimer) {
@@ -267,22 +398,13 @@
       state.rotateSeconds > 0 &&
       totalBoardPages() > 1 &&
       !state.paused &&
-      !state.boardHover;
-
-    els.boardTimerBar.classList.toggle('is-active', state.rotateSeconds > 0 && totalBoardPages() > 1);
-    els.boardTimerFill.style.transition = 'none';
-    els.boardTimerFill.style.width = '0%';
+      !state.boardHover && !reader.active;
 
     if (!canAutoRotate) return;
 
     const ms = Math.max(8, state.rotateSeconds) * 1000;
-    requestAnimationFrame(() => {
-      els.boardTimerFill.style.transition = `width ${ms}ms linear`;
-      els.boardTimerFill.style.width = '100%';
-    });
-
     state.boardTimer = setTimeout(() => {
-      if (state.mode === 'board' && !state.paused && !state.boardHover) {
+      if (state.mode === 'board' && !reader.active && !state.paused && !state.boardHover) {
         advanceBoardPage(1);
       }
     }, ms);
@@ -290,17 +412,18 @@
 
   function renderBoard(animate = false) {
     clearBoardTimer();
-    if (state.items.length === 0) {
+    if (!state.boardPages.length) {
       els.boardList.innerHTML = '';
-      els.boardTimerBar.classList.remove('is-active');
       return;
     }
 
     const paint = () => {
+      if (reader.active) return;
       const batch = currentBoardItems();
-      els.boardList.innerHTML = batch.map(renderRowHtml).join('');
+      els.boardList.innerHTML = batch.map(item => renderRowHtml(item)).join('');
       wireRowInteractions(els.boardList);
-      updateClockAndStatus();
+      els.boardList.dataset.page = String(state.boardPage + 1);
+      els.boardList.dataset.pages = String(totalBoardPages());
       startBoardCountdown();
     };
 
@@ -325,15 +448,13 @@
     renderBoard(true);
   }
 
-  /* ---------- Stream Mode ---------- */
-
   function renderStream() {
-    if (state.items.length === 0) {
+    if (state.board.rows.length === 0) {
       els.streamTrack.innerHTML = '';
       return;
     }
 
-    const rowsHtml = state.items.map(renderRowHtml).join('');
+    const rowsHtml = state.board.rows.map(item => renderRowHtml(item)).join('');
     els.streamTrack.innerHTML = `
       <div class="stream-group" id="streamGroupPrimary">${rowsHtml}</div>
       <div class="stream-group" aria-hidden="true">${rowsHtml}</div>
@@ -350,8 +471,6 @@
     });
   }
 
-  /* ---------- Spotlight Mode ---------- */
-
   function clearSpotlightTimer() {
     if (state.spotlightTimer) {
       clearTimeout(state.spotlightTimer);
@@ -361,20 +480,21 @@
 
   function renderSpotlightItem(index) {
     clearSpotlightTimer();
-    if (state.items.length === 0) return;
+    if (state.board.rows.length === 0) return;
 
-    const total = state.items.length;
+    const total = state.board.rows.length;
     state.spotlightIndex = ((index % total) + total) % total;
-    const item = state.items[state.spotlightIndex];
+    const item = state.board.rows[state.spotlightIndex];
     const copy = pickCopy(item);
 
     els.spotlightCard.classList.remove('is-visible');
     els.spotlightCard.classList.add('is-leaving');
 
     setTimeout(() => {
-      els.spotlightLink.href = item.url;
+      if (reader.active || state.mode !== 'spotlight') return;
+      els.spotlightLink.dataset.brief = item.id;
       els.spotlightDismiss.dataset.id = item.id;
-      els.spotlightMeta.innerHTML = buildMetaHtml(item, true);
+      els.spotlightMeta.innerHTML = buildMetaHtml(item, true, false);
       els.spotlightTitle.textContent = copy.primary;
       els.spotlightSummary.textContent = copy.secondary;
       els.spotlightSummary.style.display = copy.secondary ? 'block' : 'none';
@@ -416,7 +536,7 @@
     els.spotlightBarFill.style.transition = 'none';
     els.spotlightBarFill.style.width = '0%';
 
-    if (state.paused || state.spotlightHover) return;
+    if (reader.active || state.paused || state.spotlightHover) return;
 
     requestAnimationFrame(() => {
       els.spotlightBarFill.style.transition = `width ${ms}ms linear`;
@@ -430,29 +550,174 @@
     }, ms);
   }
 
-  /* ---------- Status & Dismiss Actions ---------- */
+  /* ---------- Zone 3: AI Usage Rail ---------- */
 
-  function updateClockAndStatus() {
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-    els.statusClock.textContent = `${hh}:${mm}`;
-
-    const count = state.items.length;
-    if (state.mode === 'board' && count > 0) {
-      const p = String(state.boardPage + 1).padStart(2, '0');
-      const totalP = String(totalBoardPages()).padStart(2, '0');
-      els.statusMeta.textContent = `${p}/${totalP} · ${count} UNREAD`;
-      return;
-    }
-    const age = state.updatedAt ? relativeTime(state.updatedAt) : '';
-    els.statusMeta.textContent = age && count > 0 ? `${count} SIGNALS · ${age}` : `${count} SIGNALS`;
+  function remainingQuota(win) {
+    if (!win) return null;
+    const value = Number.isFinite(win.remainingPercent) ? win.remainingPercent
+      : Number.isFinite(win.usedPercent) ? 100 - win.usedPercent : null;
+    return value === null ? null : Math.round(Math.max(0, Math.min(100, value)) * 10) / 10;
   }
 
+  function buildProviderTooltip(provider) {
+    const models = Object.entries(provider.last30d?.byModel || {})
+      .sort((a, b) => (b[1].estimatedCostUsd || 0) - (a[1].estimatedCostUsd || 0))
+      .slice(0, 4)
+      .map(([m, v]) => `${m}: ${formatTokens(v.totalTokens)} (${formatUsd(v.estimatedCostUsd)})`)
+      .join('\n');
+    const todayIn = formatTokens(provider.today?.uncachedInputTokens || 0);
+    const todayCache = formatTokens(provider.today?.cachedInputTokens || 0);
+    const todayOut = formatTokens(provider.today?.outputTokens || 0);
+    const costs = [provider.today, provider.last30d].map(stat => formatUsd(stat?.estimatedCostUsd) + ' / ' + formatTokens(stat?.totalTokens) + ' tokens');
+    return `今日 ≈ ${costs[0]}\n近 30 天 ≈ ${costs[1]}\n今日明细: 新输入 ${todayIn} / 缓存 ${todayCache} / 输出 ${todayOut}${models ? `\n近30天主力模型:\n${models}` : ''}`;
+  }
+
+  function renderQuotaBarRow(label, win, fallbackText) {
+    const remaining = remainingQuota(win);
+    if (remaining === null) {
+      if (!fallbackText) return '';
+      return `
+        <div class="quota-row">
+          <div class="quota-row-top">
+            <span class="quota-label">${escapeHtml(label)}</span>
+            <span class="quota-note">${escapeHtml(fallbackText)}</span>
+          </div>
+        </div>
+      `;
+    }
+    const sev = remaining <= 10 ? 'is-high' : remaining <= 30 ? 'is-warn' : '';
+    const reset = formatResetTime(win.resetsAt);
+    return `
+      <div class="quota-row">
+        <div class="quota-row-top">
+          <span class="quota-label">${escapeHtml(label)}</span>
+          <span class="quota-pct ${sev}">${remaining}%</span>
+          <span class="quota-reset">${escapeHtml(reset)}</span>
+        </div>
+        <div class="quota-bar" role="meter" aria-label="${escapeHtml(label)}剩余额度"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="${remaining}" title="剩余 ${remaining}%">
+          <div class="quota-bar-fill ${sev}" style="width: ${remaining}%"></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderUsage() {
+    const data = state.usage;
+    if (!data || data.enabled === false) return;
+
+    const providers = [...(data.providers || [])].sort((a, b) => Number(b.id === 'codex') - Number(a.id === 'codex'));
+    const age = relativeTime(data.updatedAt);
+    els.btnUsageRefresh.title = age ? '刷新额度 · 上次同步 ' + age : '刷新额度';
+
+    if (data.totals) {
+      els.totalTodayUsd.textContent = `≈ ${formatUsd(data.totals.today?.estimatedCostUsd || 0)}`;
+      els.totalTodayTok.textContent = `${formatTokens(data.totals.today?.totalTokens || 0)} tokens`;
+      els.total30dUsd.textContent = `≈ ${formatUsd(data.totals.last30d?.estimatedCostUsd || 0)}`;
+      els.total30dTok.textContent = `${formatTokens(data.totals.last30d?.totalTokens || 0)} tokens`;
+    }
+
+    if (!providers.length) {
+      els.usageProviders.innerHTML = '<div class="usage-loading">正在读取用量…</div>';
+      return;
+    }
+
+    els.usageProviders.innerHTML = providers
+      .map((p) => {
+        const tag = p.plan ? p.plan.toUpperCase() : p.id === 'agy' ? 'GEMINI' : 'CLI';
+        const dotClass = !p.ok ? 'is-err' : p.quotaSource === 'cache' ? 'is-cache' : '';
+        const stateText = !p.ok ? 'OFFLINE' : p.quotaSource === 'live' ? 'LIVE' : p.quotaSource === 'cache' ? 'CACHED' : 'LOCAL';
+        const weeklyFallback = p.error ? '暂不可用' : '暂无额度';
+
+        const extraQuota = (p.extraGroups || [])
+          .flatMap((g) => {
+            const name = g.name.replace(/\s+models?/i, '');
+            const h5 = remainingQuota(g.fiveHour), wk = remainingQuota(g.weekly);
+            if ((h5 ?? 100) === 100 && (wk ?? 100) === 100) return [];
+            const parts = [h5 !== null && `5H ${h5}%`, wk !== null && `7D ${wk}%`];
+            return [`${name} ${parts.filter(Boolean).join(' · ')}`];
+          })
+          .join(' / ');
+
+        return `
+          <section class="provider-block" title="${escapeHtml(buildProviderTooltip(p))}">
+            <div class="provider-head">
+              <div class="provider-title-wrap">
+                <span class="provider-name">${escapeHtml(p.name)}</span>
+                <span class="provider-tag">${escapeHtml(tag)}</span>
+              </div>
+              <span class="provider-state" ${p.ok && p.quotaSource === 'live' ? 'hidden' : ''}>
+                <span class="provider-dot ${dotClass}"></span>
+                <span>${escapeHtml(stateText)}</span>
+              </span>
+            </div>
+            ${p.id === 'claude'
+              ? `<div class="provider-extra">今日 ${formatTokens(p.today.totalTokens)} · 近 30 天 ${formatTokens(p.last30d.totalTokens)} tokens</div>`
+              : renderQuotaBarRow('5 小时', p.fiveHour) + renderQuotaBarRow('周额度', p.weekly, weeklyFallback)}
+            ${extraQuota ? `<div class="provider-extra">${escapeHtml(extraQuota)}</div>` : ''}
+          </section>
+        `;
+      })
+      .join('');
+  }
+
+  /* ---------- X Auth Status Display ---------- */
+
+  function renderXStatus() {
+    const st = state.xStatus;
+    if (!st) return;
+
+    els.xRailDot.classList.remove('is-live', 'is-busy');
+    if (st.mode === 'watch') {
+      els.xRailDot.classList.toggle('is-live', !st.error && st.watch.state === 'active' &&
+        (!st.session || ['active', 'always'].includes(st.session)));
+      els.xRailText.textContent = st.error || st.watch.error ? 'X API · 查询失败' :
+        `X API · 入选 ${st.count} 条`;
+      els.xRailAction.title = '查看跟踪名单和读取用量';
+      els.xRailAction.textContent = '用量';
+      els.btnXAuth.textContent = 'X API';
+      return;
+    }
+    if (st.mode === 'extension') {
+      els.xRailText.textContent = st.count ? `X · ${st.count} 条` : 'X · Chrome 扩展';
+      els.xRailAction.textContent = st.count ? '管理' : '连接 X';
+      els.btnXAuth.textContent = st.count ? '管理 X' : '连接 X';
+      return;
+    }
+    if (st.loggingIn) {
+      els.xRailDot.classList.add('is-busy');
+      els.xRailText.textContent = 'X · 等待 Chrome 登录…';
+      els.xRailAction.textContent = '登录中';
+      els.btnXAuth.textContent = 'X 登录中…';
+    } else if (st.loggedIn) {
+      els.xRailDot.classList.add('is-live');
+      const handle = st.handle || '已连接';
+      els.xRailText.textContent = `X · ${handle}`;
+      els.xRailAction.textContent = '管理';
+      els.btnXAuth.textContent = `X ${handle}`;
+    } else {
+      els.xRailText.textContent = st.lastError ? 'X · 登录已失效' : 'X · 未登录';
+      els.xRailAction.textContent = '登录 X';
+      els.btnXAuth.textContent = '登录 X';
+    }
+  }
+
+  function triggerXAction() {
+    window.open('/archive#x', '_blank', 'noopener,noreferrer');
+  }
+
+  /* ---------- Status & Dismiss Actions ---------- */
+
   function render(animateBoard = false) {
-    const hasItems = state.items.length > 0;
-    els.emptyState.classList.toggle('is-hidden', hasItems);
-    if (!hasItems) {
+    if (reader.active) reader.close();
+    applyDisplayClasses();
+    state.board = selectBoard(state.breaking, state.items, state.breakingHours, Date.now(), state.mode === 'board', state.headlineOrder);
+    renderBreaking();
+
+    const hasFeedItems = state.board.rows.length > 0;
+    const hasAnyItems = hasFeedItems || !els.breakingZone.hidden;
+    els.emptyState.classList.toggle('is-hidden', hasAnyItems);
+    if (!hasAnyItems) {
       if (state.dismissedCount > 0) {
         els.emptyLabel.textContent = `ALL CAUGHT UP · ${state.dismissedCount} READ`;
         els.emptyActions.classList.add('is-visible');
@@ -462,12 +727,17 @@
       }
     }
 
-    applyDisplayClasses();
-    updateClockAndStatus();
+    if (state.mode === 'board') paginateBoard();
+    renderXStatus();
 
     clearBoardTimer();
     clearSpotlightTimer();
-    if (!hasItems) return;
+    if (!hasFeedItems) {
+      els.boardList.innerHTML = '';
+      els.streamTrack.innerHTML = '';
+      els.spotlightCard.classList.remove('is-visible');
+      return;
+    }
 
     if (state.mode === 'board') {
       renderBoard(animateBoard);
@@ -481,6 +751,7 @@
   async function dismissIds(ids) {
     if (!ids.length) return;
     const idSet = new Set(ids);
+    state.breaking = state.breaking.filter((it) => !idSet.has(it.id));
     state.items = state.items.filter((it) => !idSet.has(it.id));
     state.dismissedCount += ids.length;
     render(state.mode === 'board' && ids.length > 1);
@@ -510,8 +781,14 @@
     }
   }
 
+  function parseSafeInt(paramKey, fallback) {
+    const v = Number.parseInt(params.get(paramKey) ?? '', 10);
+    return Number.isFinite(v) && v >= 0 && v <= 600 ? v : fallback;
+  }
+
   function mergeDisplayConfig(display) {
     if (!display) return;
+    state.breakingHours = display.breakingMaxAgeHours ?? 36;
     state.mode = params.get('mode') || display.mode || state.mode;
     state.theme = params.get('theme') || display.theme || state.theme;
     state.lang = params.get('lang') || display.lang || state.lang;
@@ -548,33 +825,96 @@
       state.showImages = display.showImages;
     }
 
+    if (params.has('usage')) {
+      state.showUsage = params.get('usage') !== '0' && params.get('usage') !== 'false';
+    } else if (typeof display.showUsage === 'boolean') {
+      state.showUsage = display.showUsage;
+    }
+
     if (display.safeMargin) {
-      state.safeMargin = { ...state.safeMargin, ...display.safeMargin };
+      state.safeMargin = {
+        top: parseSafeInt('safeTop', display.safeMargin.top ?? 32),
+        bottom: parseSafeInt('safeBottom', display.safeMargin.bottom ?? 44),
+        left: parseSafeInt('safeLeft', display.safeMargin.left ?? 40),
+        right: parseSafeInt('safeRight', display.safeMargin.right ?? 40),
+      };
     }
   }
 
   async function loadFeed(preserveMode = false) {
+    if (reader.active) { deferredFeed = true; return; }
     try {
       const res = await fetch('/api/feed', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
+      if (reader.active) { deferredFeed = true; return; }
       if (!preserveMode) {
         mergeDisplayConfig(data.display);
+        if (data.usageEnabled === false) state.showUsage = false;
       }
+      reader.configure(data.reader);
+      els.btnUsage.hidden = data.usageEnabled === false;
+      state.headlineOrder = data.headlineOrder;
+      state.breaking = Array.isArray(data.breaking) ? data.breaking : [];
       state.items = Array.isArray(data.items) ? data.items : [];
+
+      // Optional preview mode (?breaking=demo) when user wants to test Breaking layout on quiet days
+      if (params.get('breaking') === 'demo' && state.breaking.length === 0 && state.items.length > 0) {
+        const sample = { ...state.items[0], breaking: true, breakingReason: '重点演示' };
+        state.breaking = [sample];
+        state.items = state.items.slice(1);
+      }
+
+      state.version = data.version;
       state.totalCount = data.totalCount ?? state.items.length;
       state.dismissedCount = data.dismissedCount ?? 0;
       state.updatedAt = data.updatedAt;
+      if (data.xStatus) state.xStatus = data.xStatus;
       render(false);
     } catch {
       // keep existing items on transient disconnect
     }
   }
 
+  async function loadUsage(force = false) {
+    try {
+      if (force) els.btnUsageRefresh.disabled = true;
+      const res = await fetch(force ? '/api/usage/refresh' : '/api/usage', {
+        method: force ? 'POST' : 'GET',
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      state.usage = data;
+      renderUsage();
+      if (!force && !data.paused && data.enabled !== false && (!data.providers || data.providers.length === 0)) {
+        setTimeout(() => void loadUsage(false), 3000);
+      }
+    } catch {
+      // ignore transient error
+    } finally {
+      if (force) els.btnUsageRefresh.disabled = false;
+    }
+  }
+
   function connectEvents() {
     const es = new EventSource('/api/events');
+    es.addEventListener('connected', ev => {
+      if (state.version != null && state.version !== JSON.parse(ev.data).version) void loadFeed(true);
+    });
     es.addEventListener('update', () => {
       void loadFeed(true);
+    });
+    es.addEventListener('usage', () => {
+      void loadUsage(false);
+    });
+    es.addEventListener('x-status', (ev) => {
+      try {
+        state.xStatus = JSON.parse(ev.data);
+        renderXStatus();
+      } catch {
+        // ignore
+      }
     });
     es.onerror = () => {
       es.close();
@@ -583,6 +923,7 @@
   }
 
   // Controls
+  els.ambientHud.addEventListener('click', () => reader.close(), true);
   els.btnNextBatch.addEventListener('click', () => {
     if (state.mode === 'board') {
       advanceBoardPage(1);
@@ -630,6 +971,24 @@
     render(false);
   });
 
+  els.btnUsage.addEventListener('click', () => {
+    state.showUsage = !state.showUsage;
+    render(false);
+    if (state.showUsage && !state.usage) void loadUsage(false);
+  });
+
+  els.btnXAuth.addEventListener('click', () => {
+    void triggerXAction();
+  });
+
+  els.xRailAction.addEventListener('click', () => {
+    void triggerXAction();
+  });
+
+  els.btnUsageRefresh.addEventListener('click', () => {
+    void loadUsage(true);
+  });
+
   els.spotlightDismiss.addEventListener('click', () => {
     const id = els.spotlightDismiss.dataset.id;
     if (id) void dismissIds([id]);
@@ -674,15 +1033,18 @@
   });
 
   window.addEventListener('keydown', (e) => {
+    if (reader.active || e.defaultPrevented || (e.key === ' ' && e.target.closest?.('button, a'))) return;
     if (e.key === 'm' || e.key === 'M') {
       els.btnMode.click();
     } else if (e.key === 'l' || e.key === 'L') {
       els.btnLang.click();
     } else if (e.key === 'i' || e.key === 'I') {
       els.btnImages.click();
+    } else if (e.key === 'u' || e.key === 'U') {
+      els.btnUsage.click();
     } else if (e.key === 't' || e.key === 'T') {
       state.theme = state.theme === 'editorial' ? 'terminal' : 'editorial';
-      applyDisplayClasses();
+      render(false);
     } else if (e.key === ' ') {
       e.preventDefault();
       els.btnPause.click();
@@ -697,17 +1059,29 @@
       else if (state.mode === 'spotlight') els.spotlightDismiss.click();
     } else if (e.key === 'r' || e.key === 'R') {
       void fetch('/api/refresh', { method: 'POST' }).then(() => loadFeed(true));
+      void loadUsage(true);
     }
   });
 
   window.addEventListener('resize', () => {
-    if (state.items.length > 0 && (state.mode === 'board' || state.mode === 'stream')) {
+    if (reader.active) { deferredResize = true; return; }
+    if (state.mode === 'board' || state.mode === 'stream') {
       render(false);
     }
   });
 
-  setInterval(updateClockAndStatus, 30_000);
+  setInterval(() => {
+    // A lead can expire between source refreshes, including after sleep.
+    if (state.board && Date.now() >= state.board.expiresAt) {
+      if (reader.active) deferredFeed = true;
+      else render(false);
+    }
+    if (state.usage) renderUsage();
+  }, 30_000);
+
+  enableDesktopClicks();
   void loadFeed(false);
+  void loadUsage(false);
   if (params.get('live') !== '0') {
     connectEvents();
   }

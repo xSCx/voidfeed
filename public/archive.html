@@ -1,46 +1,101 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#000000" />
-    <title>voidfeed · archive</title>
+    <title>voidfeed · archive &amp; control</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body class="archive-body theme-editorial">
     <div class="archive-wrap">
       <header class="archive-header">
-        <a class="archive-brand" href="/">voidfeed / archive</a>
+        <a class="archive-brand" href="/">voidfeed / control &amp; archive</a>
         <nav class="archive-links">
-          <a href="/?mode=board">Board</a>
-          <a href="/?mode=spotlight">Spotlight</a>
-          <button type="button" id="restoreAllBtn" style="display:none">Restore Read</button>
-          <button type="button" id="refreshBtn">Refresh Now</button>
+          <a href="/?mode=board">桌面视图</a>
+          <a href="/?mode=board&amp;safeGuide=1">安全区检查</a>
+          <button type="button" id="restoreAllBtn" style="display:none">恢复已看</button>
+          <button type="button" id="refreshBtn">立即刷新</button>
         </nav>
       </header>
+
+      <!-- X timeline and usage -->
+      <section class="archive-panels">
+        <div class="panel-card" id="x">
+          <div class="panel-head">
+            <span>X 信息流连接</span>
+            <span id="xStatusBadge">检测中…</span>
+          </div>
+          <div id="xSetup" hidden>
+            <ol class="panel-body-text x-steps">
+              <li>在日常使用的 Chrome 中打开 <code>chrome://extensions</code>，开启「开发者模式」。</li>
+              <li>点「加载已解压的扩展程序」，选择下方文件夹。在 Mac 上按 <kbd>⌘ ⇧ G</kbd> 粘贴路径。</li>
+              <li>安装后，在新打开的管理页点「开启自动同步」。</li>
+            </ol>
+            <code id="xPath"></code>
+            <div class="panel-actions">
+              <button class="hud-btn is-primary" id="xCopyPath" type="button">复制文件夹路径</button>
+              <button class="hud-btn" id="xCopyUrl" type="button">复制扩展页地址</button>
+            </div>
+          </div>
+          <div id="xControls" hidden>
+            <p class="panel-body-text" id="xStatusDesc"></p>
+            <div class="panel-actions">
+              <button class="hud-btn is-primary" id="xConnect" type="button">开启自动同步</button>
+              <button class="hud-btn" id="xPause" type="button" hidden>暂停同步</button>
+            </div>
+          </div>
+          <p class="panel-body-text" id="xSchedule" hidden></p>
+          <p class="panel-body-text" id="xPrivacy" hidden></p>
+          <details id="watchedAccounts" hidden>
+            <summary>跟踪名单</summary>
+            <p id="watchAll"></p><p id="watchAI"></p>
+          </details>
+          <div class="panel-msg" id="xPanelMsg"></div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-head">
+            <span>AI 用量 · 按 API 价格估算</span>
+            <button type="button" class="hud-btn" id="usageRefreshBtn">刷新用量</button>
+          </div>
+          <div id="usageDetailBody" class="panel-body-text">正在读取本地统计…</div>
+        </div>
+      </section>
 
       <section class="archive-toolbar">
         <input
           class="archive-search"
           id="searchInput"
           type="search"
-          placeholder="Filter signals by keyword, @handle, model, or source…"
+          placeholder="搜索关键词、@handle、模型名称或来源…"
           autocomplete="off"
         />
         <div class="archive-pills" id="sourcePills"></div>
       </section>
 
-      <section class="archive-health" id="healthBar"></section>
+      <details class="source-details">
+        <summary id="healthSummary">信息源状态</summary>
+        <section class="archive-health" id="healthBar"></section>
+      </details>
 
       <main class="archive-list" id="archiveList"></main>
     </div>
 
+    <script src="/brief.js"></script>
     <script>
       (() => {
         let allItems = [];
+        let pendingUpdate = false;
+        const reader = window.createBriefReader(id => allItems.find(it => it.id === id), open => {
+          if (!open && pendingUpdate) { pendingUpdate = false; void load(); }
+        });
         let sources = [];
         let activeSource = 'all';
         let query = '';
+        let xStatus;
+        let extension;
+        let lastVersion;
 
         const listEl = document.getElementById('archiveList');
         const pillsEl = document.getElementById('sourcePills');
@@ -49,12 +104,36 @@
         const refreshBtn = document.getElementById('refreshBtn');
         const restoreAllBtn = document.getElementById('restoreAllBtn');
 
+        const xStatusBadge = document.getElementById('xStatusBadge');
+        const xStatusDesc = document.getElementById('xStatusDesc');
+        const xSetup = document.getElementById('xSetup');
+        const xControls = document.getElementById('xControls');
+        const xConnect = document.getElementById('xConnect');
+        const xPause = document.getElementById('xPause');
+        const xPath = document.getElementById('xPath');
+        const xPanelMsg = document.getElementById('xPanelMsg');
+        const usageDetailBody = document.getElementById('usageDetailBody');
+        const usageRefreshBtn = document.getElementById('usageRefreshBtn');
+
         function esc(s) {
           return String(s ?? '')
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;');
+        }
+
+        function fmtTok(n) {
+          const v = Number(n) || 0;
+          if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
+          if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
+          if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
+          return String(Math.round(v));
+        }
+
+        function fmtUsd(n) {
+          const v = Number(n) || 0;
+          return v >= 100 ? `$${v.toFixed(0)}` : `$${v.toFixed(2)}`;
         }
 
         function relTime(iso) {
@@ -66,6 +145,185 @@
           const hours = Math.floor(mins / 60);
           if (hours < 24) return `${hours}h ago`;
           return `${Math.floor(hours / 24)}d ago`;
+        }
+
+        async function extensionAction(action) {
+          if (!window.chrome?.runtime?.sendMessage || !xStatus?.extensionId) return;
+          try {
+            return await chrome.runtime.sendMessage(xStatus.extensionId, { action, screening: xStatus.screening, filters: xStatus.filters });
+          } catch {
+            return undefined;
+          }
+        }
+
+        function renderXStatus(st) {
+          if (!st) return;
+          xStatus = st;
+          if (st.mode === 'watch') {
+            const w = st.watch;
+            const schedule = document.getElementById('xSchedule');
+            const labels = { active: '官方 API 已连接', waiting: '等待首次查询', unconfirmed: '查询待确认',
+              'daily-limit': '今日读取已暂停', 'total-limit': '已达总预算上限', 'ledger-error': '无法读取本地账本',
+              error: '查询异常' };
+            xSetup.hidden = xConnect.hidden = xPause.hidden = true;
+            xControls.hidden = schedule.hidden = document.getElementById('xPrivacy').hidden = false;
+            const error = st.error || w.error;
+            const paused = { locked: '锁屏暂停', 'display-off': '熄屏暂停', inactive: '会话已暂停', unknown: '等待屏幕状态' }[st.session];
+            xStatusBadge.textContent = paused || (error ? '查询失败' : labels[w.state]);
+            xStatusBadge.style.color = paused ? 'var(--text-muted)' : error ? 'var(--danger)' : w.state === 'active' ? 'var(--ok)' : 'var(--text-secondary)';
+            const mixed = new Set(w.aiOnlyHandles || []);
+            const names = arr => arr.map(h => '@' + h.replace(/^@/, '')).join('  ');
+            xStatusDesc.textContent = '跟踪 ' + w.handles.length + ' 个账号 · 当前入选 ' + st.count + ' 条';
+            const batch = w.batch?.length ? w.batch : w.handle ? [w.handle] : [];
+            schedule.textContent = (error ? error + '。' : '') + (w.last
+              ? new Date(w.last).toLocaleTimeString() + ' 查询 ' + batch.length + ' 个账号' +
+                (w.count == null ? '，结果待确认' : '，返回 ' + w.count + ' 条') : '等待首次查询');
+            schedule.title = names(batch);
+            document.getElementById('xPrivacy').textContent = w.daily == null ? '本地计数不可用' :
+              '本地读取预算（含预留） · 今日 ' + w.daily + '/' + w.dailyLimit +
+              ' 条 · 累计 ' + w.total + '/' + w.totalLimit + ' 条。日限额按 UTC 重置。';
+            const accounts = document.getElementById('watchedAccounts');
+            accounts.hidden = false;
+            document.getElementById('watchAll').textContent = names(w.handles.filter(h => !mixed.has(h)));
+            document.getElementById('watchAI').textContent = mixed.size ? '只看 AI 相关 · ' + names([...mixed]) : '';
+            return;
+          }
+          const isolated = st.mode === 'isolated';
+          const available = st.enabled && location.origin === 'http://127.0.0.1:4173';
+          const installed = !!extension?.ok;
+          const enabled = installed && extension.enabled;
+          xSetup.hidden = isolated || !available || installed;
+          xControls.hidden = !xSetup.hidden;
+          xConnect.hidden = !isolated && !available;
+          xPause.hidden = !enabled;
+          const privacy = document.getElementById('xPrivacy');
+          privacy.hidden = isolated || !available;
+          const ai = st.screening !== 'local';
+          privacy.textContent = (ai
+            ? '扩展在独立的后台标签页读取 X 首页。本机初筛后，由 ' + st.screening + ' 根据文字片段筛选并生成中文摘要。'
+            : '当前未启用 AI，只在本机按互动量和内容长度筛选帖子。') +
+            '不读取密码、Cookie 或私信。';
+          xStatusBadge.style.color = enabled ? 'var(--ok)' : 'var(--text-muted)';
+          const schedule = document.getElementById('xSchedule');
+          schedule.hidden = true;
+          xConnect.disabled = false;
+          if (isolated) {
+            xStatusBadge.textContent = st.loggedIn ? '已登录' : '独立浏览器';
+            xStatusDesc.textContent = st.lastError || '当前配置使用独立的 Chrome 窗口。';
+            xConnect.textContent = st.loggingIn ? '等待登录…' : '打开独立窗口';
+            xConnect.disabled = st.loggingIn;
+            xPause.hidden = !st.loggedIn;
+            xPause.textContent = '退出登录';
+          } else if (!available) {
+            xStatusBadge.textContent = '未启用';
+            xStatusDesc.textContent = st.enabled
+              ? '请用 Chrome 打开 http://127.0.0.1:4173/archive#x。'
+              : '请在配置中启用 X 首页数据源。';
+          } else {
+            if (installed && !extension.interval) {
+              xStatusBadge.textContent = '扩展待更新';
+              xStatusDesc.textContent = '在 chrome://extensions 中找到 voidfeed，点重新加载，再刷新本页。';
+              xConnect.hidden = true;
+              return;
+            }
+            xStatusBadge.textContent = enabled ? (extension.running ? '正在采集' : '自动同步中')
+              : installed ? '已暂停' : '安装 Chrome 扩展';
+            xConnect.textContent = enabled ? '立即同步' : '开启自动同步';
+            xConnect.disabled = !!extension?.running;
+            const stats = st.stats;
+            const progress = stats.failed ? '这批帖子未通过 AI 处理，请稍后重试。'
+              : stats.pending ? '还有 ' + stats.pending + ' 条待筛选。' : '';
+            xStatusDesc.textContent = enabled
+              ? '每 ' + extension.interval + ' 分钟自动读取一次 X 首页，无需手动浏览。' +
+                '当前保留 ' + st.count + ' 条。' + progress
+              : '沿用当前 Chrome 的登录状态。开启后立即同步，之后每 15 分钟自动更新。';
+            if (enabled) {
+              const time = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+              const last = extension.last;
+              const outcomes = {
+                done: '初筛通过 ' + (last?.count || 0) + ' 条',
+                empty: '首页未加载出帖子', timeout: '读取超时', login: '请在这个 Chrome 中登录 X',
+                settings: '模型或来源已变更，请重新连接', window: '未找到普通 Chrome 窗口',
+                offline: '无法连接本机服务', closed: '采集页已关闭', adopted: '已停止操作你切入的标签页',
+                paused: '采集已暂停',
+              };
+              schedule.hidden = false;
+              schedule.textContent = (last ? '上次 ' + time(last.at) + ' · ' + outcomes[last.result] + '。' : '') +
+                (extension.next ? '下次 ' + time(extension.next) + '。' : '') +
+                (stats.screened ? '本次服务启动以来，AI 已筛选 ' + stats.screened + ' 条。' : '');
+            }
+          }
+        }
+
+        async function loadXStatus() {
+          try {
+            const res = await fetch('/api/x/status', { cache: 'no-store' });
+            const data = await res.json();
+            xStatus = data.status;
+            xPath.textContent = data.extensionPath || '';
+            extension = await extensionAction('status');
+            renderXStatus(xStatus);
+          } catch {
+            xStatusBadge.textContent = '本地服务未连接';
+          }
+        }
+
+        async function loadUsage(force = false) {
+          try {
+            usageRefreshBtn.textContent = '同步中…';
+            const res = await fetch(force ? '/api/usage/refresh' : '/api/usage', {
+              method: force ? 'POST' : 'GET',
+              cache: 'no-store',
+            });
+            const data = await res.json();
+            if (!data.enabled) {
+              usageRefreshBtn.hidden = true;
+              usageDetailBody.textContent = '用量统计已关闭。可在个人配置中选择要统计的 Agent。';
+              return;
+            }
+            if (!data.providers || !data.providers.length) {
+              usageDetailBody.textContent = '尚未采集到用量数据，点击右上角刷新重试。';
+              return;
+            }
+            const rows = data.providers
+              .map((p) => {
+                const h5 = p.fiveHour ? `${Math.round(p.fiveHour.usedPercent)}%` : '—';
+                const wk = p.weekly ? `${Math.round(p.weekly.usedPercent)}%` : '—';
+                return `
+                  <tr>
+                    <td>${esc(p.name)}</td>
+                    <td>${esc(h5)} / ${esc(wk)}</td>
+                    <td>${esc(fmtTok(p.today.totalTokens))} · ${esc(fmtUsd(p.today.estimatedCostUsd))}</td>
+                    <td>${esc(fmtTok(p.last30d.totalTokens))} · ${esc(fmtUsd(p.last30d.estimatedCostUsd))}</td>
+                  </tr>
+                `;
+              })
+              .join('');
+            const topModels = Object.entries(data.totals?.last30d?.byModel || {})
+              .sort((a, b) => (b[1].estimatedCostUsd || 0) - (a[1].estimatedCostUsd || 0))
+              .slice(0, 4)
+              .map(([m, v]) => `${esc(m)} (${fmtUsd(v.estimatedCostUsd)})`)
+              .join(' · ');
+            usageDetailBody.innerHTML = `
+              <table class="usage-mini-table">
+                <thead>
+                  <tr><th>订阅</th><th>5H / 周</th><th>今日</th><th>近 30 天</th></tr>
+                </thead>
+                <tbody>
+                  ${rows}
+                  <tr>
+                    <td><strong>合计</strong></td>
+                    <td>—</td>
+                    <td><strong>${esc(fmtTok(data.totals.today.totalTokens))} · ${esc(fmtUsd(data.totals.today.estimatedCostUsd))}</strong></td>
+                    <td><strong>${esc(fmtTok(data.totals.last30d.totalTokens))} · ${esc(fmtUsd(data.totals.last30d.estimatedCostUsd))}</strong></td>
+                  </tr>
+                </tbody>
+              </table>
+              ${topModels ? `<div class="panel-msg">近 30 天主力模型：${topModels}</div>` : ''}
+            `;
+          } finally {
+            usageRefreshBtn.textContent = '刷新用量';
+          }
         }
 
         function renderPills() {
@@ -86,19 +344,24 @@
         }
 
         function renderHealth() {
-          if (!sources.length) {
-            healthEl.innerHTML = '<span>No refresh telemetry yet</span>';
-            return;
-          }
-          healthEl.innerHTML = sources
-            .map(
-              (s) =>
-                `<span class="health-chip ${s.ok ? '' : 'is-err'}"><span class="dot"></span>${esc(s.label)} · ${s.ok ? `${s.count} (${s.durationMs}ms)` : esc(s.error || 'err')}</span>`
-            )
-            .join('');
+          const publicFeeds = sources.filter(s => s.type !== 'x-timeline' && s.type !== 'x-watch');
+          const healthy = publicFeeds.filter(s => s.ok).length;
+          const contributing = publicFeeds.filter(s => allItems.some(it => it.sourceId === s.id)).length;
+          document.getElementById('healthSummary').textContent = publicFeeds.length
+            ? `公开源 ${healthy}/${publicFeeds.length} 正常 · 当前入选 ${contributing} 个来源 · 查看明细`
+            : '信息源状态';
+          healthEl.innerHTML = [...sources].sort((a, b) =>
+            Number(a.ok) - Number(b.ok) || a.label.localeCompare(b.label)).map(s => {
+              const count = allItems.filter(it => it.sourceId === s.id).length;
+              const newest = s.latestPublishedAt ? ' · 最新 ' + relTime(s.latestPublishedAt) : '';
+              const fetched = s.type === 'x-timeline' ? '浏览器扩展' : '抓取 ' + s.count;
+              const status = s.ok ? fetched + ' · 入选 ' + count + newest : esc(s.error || '读取失败');
+              return `<div class="health-chip ${s.ok ? '' : 'is-err'}"><span class="dot"></span><strong>${esc(s.label)}</strong><span>${status}</span></div>`;
+            }).join('');
         }
 
         function renderList() {
+          if (reader.active) reader.close();
           const filtered = allItems.filter((item) => {
             if (activeSource !== 'all' && item.sourceLabel !== activeSource) return false;
             if (!query) return true;
@@ -113,13 +376,16 @@
 
           listEl.innerHTML = filtered
             .map((item) => {
+              const breakingTag = item.breaking
+                ? `<span class="archive-breaking-tag">重点${item.breakingReason ? ` · ${esc(item.breakingReason)}` : ''}</span>`
+                : '';
               const also = item.alsoOn && item.alsoOn.length ? `<span class="signal-also">+${esc(item.alsoOn.join(' · '))}</span>` : '';
-              const author = item.author ? `<span class="signal-sep">·</span><span class="signal-author">${esc(item.author)}</span>` : '';
+              const author = item.author && item.sourceId !== 'hn-ai' ? `<span class="signal-sep">·</span><span class="signal-author">${esc(item.author)}</span>` : '';
               const discuss = item.discussionUrl && item.discussionUrl !== item.url
-                ? `<a href="${esc(item.discussionUrl)}" target="_blank" rel="noopener noreferrer">Discussion ↗</a>`
+                ? `<a href="${esc(item.discussionUrl)}" target="_blank" rel="noopener noreferrer">相关链接 ↗</a>`
                 : '';
               const primaryTitle = item.titleZh || item.title;
-              const zhSummary = item.summaryZh
+              const zhSummary = item.sourceId === 'x-watch' && !item.summary && item.title.length <= 70 ? '' : item.summaryZh
                 ? `<p class="signal-sub is-zh-summary">${esc(item.summaryZh)}</p>`
                 : item.summary
                   ? `<p class="signal-sub">${esc(item.summary)}</p>`
@@ -128,26 +394,27 @@
                 ? `<p class="signal-sub is-original-sub">${esc(item.title)}</p>`
                 : '';
               const thumb = item.imageUrl
-                ? `<div class="signal-thumb-wrap"><img class="signal-thumb" src="/api/image?url=${encodeURIComponent(item.imageUrl)}" alt="" onload="this.closest('.signal-thumb-wrap').classList.add('is-loaded')" onerror="this.closest('.signal-thumb-wrap').remove()" /></div>`
+                ? `<div class="signal-thumb-wrap"><img class="signal-thumb" src="/api/image?url=${encodeURIComponent(item.imageUrl)}" alt="" onerror="this.closest('.signal-thumb-wrap').remove()" /></div>`
                 : '';
               const toggleBtn = item.dismissed
                 ? `<button type="button" data-restore="${esc(item.id)}">恢复未读</button>`
                 : `<button type="button" data-dismiss="${esc(item.id)}">标为已看</button>`;
               return `
-                <article class="archive-item ${item.hot ? 'is-hot' : ''} ${item.dismissed ? 'is-dismissed' : ''}">
+                <article class="archive-item ${item.hot ? 'is-hot' : ''} ${item.breaking ? 'is-breaking' : ''} ${item.dismissed ? 'is-dismissed' : ''}">
                   <div class="signal-main">
                     <div class="signal-meta">
+                      ${breakingTag}
                       <span class="signal-source">${esc(item.sourceLabel)}</span>
                       ${also}
                       ${author}
                       <span class="signal-sep">·</span>
-                      <span>${esc(relTime(item.publishedAt))}</span>
+                      <span>${item.sourceId === 'github-ai' ? '首次收录 ' : ''}${esc(relTime(item.publishedAt))}</span>
                     </div>
-                    <a class="signal-title" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(primaryTitle)}</a>
+                    <button type="button" class="signal-title brief-trigger" aria-expanded="false" data-brief="${esc(item.id)}" title="展开中文简报">${esc(primaryTitle)}</button>
                     ${zhSummary}
                     ${origTitle}
                     <div class="archive-item-actions">
-                      <a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Open Source ↗</a>
+                      <a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">查看原文 ↗</a>
                       ${discuss}
                       ${toggleBtn}
                     </div>
@@ -183,8 +450,11 @@
         async function load() {
           const res = await fetch('/api/feed?includeDismissed=1', { cache: 'no-store' });
           const data = await res.json();
+          lastVersion = data.version;
+          reader.configure(data.reader);
           allItems = data.items || [];
           sources = data.sources || [];
+          if (data.xStatus) renderXStatus(data.xStatus);
           const dismissedCount = data.dismissedCount || 0;
           restoreAllBtn.style.display = dismissedCount > 0 ? 'inline-block' : 'none';
           restoreAllBtn.textContent = `恢复已看 (${dismissedCount})`;
@@ -192,6 +462,49 @@
           renderHealth();
           renderList();
         }
+
+        function copyOnClick(id, value) {
+          document.getElementById(id).addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(value());
+              xPanelMsg.textContent = '已复制';
+            } catch {
+              xPanelMsg.textContent = value();
+            }
+          });
+        }
+        copyOnClick('xCopyPath', () => xPath.textContent);
+        copyOnClick('xCopyUrl', () => 'chrome://extensions');
+
+        async function changeSync(action) {
+          xPanelMsg.textContent = '';
+          if (xStatus.mode === 'isolated') {
+            const route = action === 'connect' ? 'login' : 'logout';
+            await fetch('/api/x/' + route, { method: 'POST' });
+          } else {
+            extension = await extensionAction(action);
+            if (!extension?.ok) xPanelMsg.textContent = '扩展未响应，请刷新管理页。';
+          }
+          await loadXStatus();
+        }
+        xConnect.addEventListener('click', () => void changeSync('connect'));
+        xPause.addEventListener('click', () => void changeSync('pause'));
+        const events = new EventSource('/api/events');
+        events.addEventListener('x-status', () => void loadXStatus());
+        events.addEventListener('update', (e) => {
+          if (JSON.parse(e.data).version === lastVersion) return;
+          if (reader.active) pendingUpdate = true;
+          else void load();
+        });
+        window.addEventListener('focus', () => void loadXStatus());
+        setInterval(() => {
+          if (!document.hidden && extension?.enabled) void loadXStatus();
+        }, 5000);
+        void loadXStatus();
+
+        usageRefreshBtn.addEventListener('click', () => {
+          void loadUsage(true);
+        });
 
         restoreAllBtn.addEventListener('click', async () => {
           await fetch('/api/restore', {
@@ -208,16 +521,17 @@
         });
 
         refreshBtn.addEventListener('click', async () => {
-          refreshBtn.textContent = 'Syncing…';
+          refreshBtn.textContent = '同步中…';
           try {
             await fetch('/api/refresh', { method: 'POST' });
             await load();
           } finally {
-            refreshBtn.textContent = 'Refresh Now';
+            refreshBtn.textContent = '立即刷新';
           }
         });
 
         void load();
+        void loadUsage(false);
       })();
     </script>
   </body>

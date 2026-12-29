@@ -12,6 +12,7 @@ refresh:
   cacheFile: ~/.voidfeed/cache.json
 
 display:
+  screen: 1  # Native desktop, 1 = primary. Run npm run setup to list screens.
   # board: calm static page of 5 signals with periodic rotation + dismiss / next batch (recommended)
   # spotlight: one calm signal at a time with breathing fade
   # stream: continuous slow upward editorial drift
@@ -33,28 +34,83 @@ display:
   showStatusBar: true
   # Show muted editorial thumbnails for posts that carry real images
   showImages: true
+  # Show right-hand AI Usage rail (AGY & Codex quotas, tokens & API-equivalent value)
+  showUsage: true
   spotlightSeconds: 14
-  # Safe area in pixels to keep clear of macOS menu bar, Dock, and desktop icons
-  safeMargin:
-    top: 56
-    bottom: 84
-    left: 64
-    right: 64
+  # Breaking news banner ("重点消息"): hidden unless major model launch / viral earthquake
+  breakingMaxItems: 2
+  breakingMaxAgeHours: 36
+  # Extra space inside the native display's visible area, in points.
+  safeMargin: { top: 32, bottom: 44, left: 40, right: 40 }
 
-# Optional OpenAI-compatible LLM pass for concise Chinese one-line summaries & noise filtering.
-# Leave enabled: false for zero-key, zero-cost local operation.
-# Works with OpenAI, DeepSeek (https://api.deepseek.com/v1, deepseek-chat), OpenRouter, or local Ollama.
+# copy | inline (uses llm) | ghostty-agy (opens an interactive terminal)
+ask: copy
+
+# Opt in separately to each local log directory. Never commit your personal config.
+usage:
+  enabled: false
+  intervalMinutes: 30
+  onlyWhenActive: false
+  agy: { enabled: false }
+  codex: { enabled: false }
+  claude: { enabled: false }
+  # Optional per-provider binaryPath and sessionsDir (agy uses brainDir).
+  # pricingOverrides:
+  #   my-model: { inputPer1M: 2, cacheReadPer1M: 0.2, outputPer1M: 10 }
+
+# Connect the Chrome extension at http://127.0.0.1:4173/archive#x.
+x:
+  enabled: false
+  mode: extension
+  tab: following
+  minLikes: 5
+  includeReplies: false
+  includeRetweets: true
+  maxScrolls: 3
+
+# AI is optional. Choose one provider before enabling.
 llm:
   enabled: false
-  baseUrl: https://api.openai.com/v1
-  apiKeyEnv: VOIDFEED_LLM_API_KEY
-  model: gpt-4o-mini
+  # codex | claude | agy | command | openai-compatible
+  provider: codex
+  # model: your-model          # required for agy and API providers
+  # binaryPath: ~/.local/bin/codex
+  # args: []                   # command only, stdin prompt -> stdout JSON
+  # baseUrl: https://api.openai.com/v1
+  # apiKeyEnv: VOIDFEED_LLM_API_KEY
+  # briefModel: your-model
   maxPerRefresh: 48
   filterNoise: true
 
+# Optional official X API. This is separate from the personal browser extension.
+# Requires VOIDFEED_X_BEARER_TOKEN. A request reserves 10 reads before contacting X.
+# Never enable without confirming the budget and watch list first.
+xWatch:
+  enabled: false
+  # Set true on macOS to resume on display wake and unlock.
+  onlyWhenActive: false
+  handles: [OpenAI, AnthropicAI, GoogleDeepMind, deepseek_ai, karpathy, bcherny, simonw, steipete]
+  accountsPerRefresh: 2
+  # Subset of handles to query with an AI topic filter
+  aiOnlyHandles: []
+  dailyReads: 30
+  totalReads: 2000
+
 sources:
+  # Personal X Home via the local extension
+  - id: x-home
+    type: x-timeline
+    label: "X · FEED"
+    enabled: true
+    weight: 1.3
+    limit: 16
+    tab: following
+    minLikes: 5
+
   # Curated daily AI Twitter Recap extracted into individual X-linked signals
   - id: ainews-x
+    poolLimit: 4
+    maxAgeHours: 72
     type: ainews-twitter
     label: "X · AINEWS"
     enabled: true
@@ -64,6 +120,7 @@ sources:
 
   # High-signal Hacker News AI stories (links to x.com are tagged as X · HN)
   - id: hn-ai
+    poolLimit: 6
     type: hackernews
     label: HN
     enabled: true
@@ -92,6 +149,7 @@ sources:
 
   # Trending papers upvoted by the AI community & researchers on X
   - id: hf-papers
+    poolLimit: 5
     type: huggingface
     label: "HF PAPER"
     enabled: true
@@ -101,6 +159,8 @@ sources:
 
   # Fast daily AI digest headlines
   - id: tldr-ai
+    poolLimit: 3
+    maxAgeHours: 72
     type: rss
     label: "TLDR AI"
     enabled: true
@@ -110,6 +170,7 @@ sources:
 
   # High-signal practical AI engineering notes
   - id: simon-willison
+    poolLimit: 4
     type: rss
     label: SIMON
     enabled: true
@@ -120,6 +181,7 @@ sources:
 
   # Fast-rising AI/Agent repositories from GitHub Trending (zero API rate limits)
   - id: github-ai
+    poolLimit: 5
     type: github
     label: GITHUB
     enabled: true
@@ -128,17 +190,200 @@ sources:
     minPoints: 50
     url: https://github.com/trending?since=daily
 
-  # --- Optional / Custom Source Examples (uncomment to enable) ---
+  # Official releases, engineering blogs, authors and news
+  - id: openai-news
+    type: rss
+    label: OPENAI
+    url: https://openai.com/news/rss.xml
+    limit: 4
+    weight: 1.33
+    firstParty: true
+  - id: anthropic-news
+    type: rss
+    label: ANTHROPIC
+    url: https://www.anthropic.com/news
+    limit: 4
+    weight: 1.33
+    firstParty: true
+    listing: anthropic
+  - id: deepmind
+    type: rss
+    label: DEEPMIND
+    url: https://deepmind.google/blog/rss.xml
+    limit: 4
+    weight: 1.33
+    firstParty: true
+  - id: deepseek
+    type: rss
+    label: DEEPSEEK
+    url: https://api-docs.deepseek.com/updates/
+    limit: 3
+    weight: 1.33
+    firstParty: true
+    listing: deepseek
+  - id: claude-blog
+    type: rss
+    label: CLAUDE
+    url: https://claude.com/blog/rss.xml
+    limit: 3
+    weight: 1.22
+    firstParty: true
+  - id: hf-blog
+    type: rss
+    label: HF BLOG
+    url: https://huggingface.co/blog/feed.xml
+    limit: 3
+    weight: 1.18
+    firstParty: true
+  - id: codex
+    type: rss
+    label: CODEX
+    url: https://developers.openai.com/codex/changelog/rss.xml
+    limit: 3
+    weight: 1.32
+    firstParty: true
+  - id: claude-code
+    type: rss
+    label: CLAUDE CODE
+    url: https://github.com/anthropics/claude-code/releases.atom
+    limit: 2
+    weight: 1.27
+    firstParty: true
+    releaseProduct: Claude Code
+  - id: cursor
+    type: rss
+    label: CURSOR
+    url: https://cursor.com/changelog/rss.xml
+    limit: 3
+    weight: 1.26
+    firstParty: true
+  - id: gemini-cli
+    type: rss
+    label: GEMINI CLI
+    url: https://github.com/google-gemini/gemini-cli/releases.atom
+    limit: 2
+    weight: 1.22
+    firstParty: true
+    releaseProduct: Gemini CLI
+  - id: opencode
+    type: rss
+    label: OPENCODE
+    url: https://github.com/anomalyco/opencode/releases.atom
+    limit: 2
+    weight: 1.17
+    firstParty: true
+    releaseProduct: OpenCode
+  - id: ollama
+    type: rss
+    label: OLLAMA
+    url: https://github.com/ollama/ollama/releases.atom
+    limit: 2
+    weight: 1.16
+    firstParty: true
+    releaseProduct: Ollama
+  - id: copilot
+    type: rss
+    label: COPILOT
+    url: https://github.blog/changelog/feed/
+    limit: 3
+    weight: 1.2
+    firstParty: true
+    keywords:
+      - copilot
+  - id: vercel
+    type: rss
+    label: VERCEL
+    url: https://vercel.com/atom
+    limit: 3
+    weight: 1.15
+    firstParty: true
+    keywords:
+      - AI
+      - LLM
+      - MCP
+      - agent
+      - inference
+      - GPU
+      - language model
+  - id: cloudflare
+    type: rss
+    label: CLOUDFLARE
+    url: https://blog.cloudflare.com/rss/
+    limit: 2
+    weight: 1.12
+    firstParty: true
+    keywords:
+      - AI
+      - LLM
+      - MCP
+      - agent
+      - inference
+      - GPU
+      - language model
+  - id: karpathy
+    type: rss
+    label: KARPATHY
+    url: https://karpathy.bearblog.dev/feed/
+    limit: 2
+    weight: 1.25
+  - id: armin
+    type: rss
+    label: ARMIN
+    url: https://lucumr.pocoo.org/feed.atom
+    limit: 2
+    weight: 1.15
+    keywords:
+      - AI
+      - LLM
+      - MCP
+      - agent
+      - inference
+      - GPU
+      - language model
+  - id: raschka
+    type: rss
+    label: RASCHKA
+    url: https://magazine.sebastianraschka.com/feed
+    limit: 2
+    weight: 1.17
+  - id: interconnects
+    type: rss
+    label: INTERCONNECTS
+    url: https://www.interconnects.ai/feed
+    limit: 2
+    weight: 1.18
+  - id: qbit
+    type: rss
+    label: 量子位
+    url: https://www.qbitai.com/feed
+    limit: 5
+    weight: 1.02
+    poolLimit: 3
+  - id: techcrunch-ai
+    type: rss
+    label: TC AI
+    url: https://techcrunch.com/category/artificial-intelligence/feed/
+    limit: 5
+    weight: 1.03
+    poolLimit: 3
+    keywords:
+      - AI
+      - LLM
+      - MCP
+      - agent
+      - inference
+      - GPU
+      - language model
+      - Anthropic
+      - ChatGPT
+      - Gemini
+      - OpenAI
+      - Claude
+      - inference
+      - chip
 
-  # 1) Official lab blog (RSS)
-  # - id: openai-news
-  #   type: rss
-  #   label: OPENAI
-  #   enabled: true
-  #   limit: 5
-  #   url: https://openai.com/news/rss.xml
-
-  # 2) Self-hosted RSSHub X List (best for live real-time X lists)
+  # --- Optional / Custom Source Examples ---
+  # 1) Self-hosted RSSHub X List (best for live real-time X lists)
   # - id: my-x-list
   #   type: rss
   #   label: "X · LIST"
@@ -147,7 +392,7 @@ sources:
   #   limit: 20
   #   url: http://127.0.0.1:1200/twitter/list/YOUR_LIST_ID
 
-  # 3) Any third-party X / AI aggregator JSON API (e.g., TwitterAPI.io or curated tracker API)
+  # 2) Any third-party X / AI aggregator JSON API (e.g., TwitterAPI.io or curated tracker API)
   # - id: custom-json-feed
   #   type: json
   #   label: "X · RADAR"

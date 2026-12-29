@@ -5,6 +5,8 @@ import { HackerNewsAdapter } from './hackernews.js';
 import { HuggingFacePapersAdapter } from './huggingface.js';
 import { CustomJsonAdapter } from './json.js';
 import { RssAdapter } from './rss.js';
+import { XWatchAdapter } from './x-watch.js';
+import { XTimelineAdapter } from './x-timeline.js';
 
 const REGISTRY: Record<SourceKind, SourceAdapter> = {
   'ainews-twitter': new AiNewsTwitterAdapter(),
@@ -13,6 +15,8 @@ const REGISTRY: Record<SourceKind, SourceAdapter> = {
   github: new GitHubVelocityAdapter(),
   rss: new RssAdapter(),
   json: new CustomJsonAdapter(),
+  'x-watch': new XWatchAdapter(),
+  'x-timeline': new XTimelineAdapter(),
 };
 
 export function getSourceAdapter(kind: SourceKind): SourceAdapter {

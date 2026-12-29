@@ -1,114 +1,125 @@
-# voidfeed
+# Voidfeed
 
-**专为 macOS [Plash](https://sindresorhus.com/plash) 设计的纯黑极简 AI & X（推特）信息流动态桌面。**
+[English](./README.md) · [给安装助手的配置指南](./AGENTS.md)
 
-[English](./README.md) · [简体中文](./README.zh-CN.md)
+Voidfeed 把 AI 研究、产品更新和开源项目放在 Mac 桌面上。默认每 15 分钟刷新 27 个公开信息源。点开标题可以看摘录、跳转原文，也可以把问题和链接一起复制给常用的 AI 助手。**只看公开内容，不需要登录、配置模型或安装 Plash。**
 
-`voidfeed` 把你的 Mac 桌面变成一块安静克制的纯黑（`#000000`）信息流画布：自动聚合高信噪比 AI 推特精华、前沿论文、Hacker News 硬核讨论与新锐 AI 开源项目，无卡片边框、无头像、无点赞噪音，余光扫过不打扰，切回桌面即刻吸收高密度信号。
+## 交给 AI 助手安装
 
-| Board 模式（默认 · 静置分页与阶段性换批） | Spotlight 模式（大留白呼吸单条） |
-| --- | --- |
-| ![voidfeed board 预览](./docs/preview-board.png) | ![voidfeed spotlight 预览](./docs/preview-spotlight.png) |
+把这段话发给能操作你这台 Mac 的 AI 助手。
 
----
+> 请帮我安装 https://github.com/xSCx/voidfeed。先读仓库里的 AGENTS.md，运行只读检测。根据我的显示器和已安装的 Agent，问我想用哪块屏幕、哪种语言、是否开启 AI 摘要、用量统计、X 同步和登录自启。先展示配置，按我的选择安装并验证。保留已有配置。
 
-## 核心特性
+助手可以先运行 `node scripts/setup.mjs --json`，检查显示器、命令行工具、已有配置和端口占用。检测不会读取会话内容或登录账号。**默认关闭模型调用、用量统计、个人 X 同步和登录自启。**
 
-- **纯黑克制美学（Quiet Tech）**：严格 `#000000` 纯黑背景、柔和灰白排版、上下虚空渐隐遮罩；仅当多源共振或超高热度重磅出现时，在左侧亮起一颗微弱琥珀光点（`●`）。
-- **直击高信噪比源头，不硬刚 X 反爬**：
-  - 内置拆解 Latent Space 每日 `[AINews]` 中的 **AI Twitter Recap**，把推特 AI 圈精华拆成带 `@handle` 与原推 `x.com` 链接的独立信号；
-  - 混合 Hacker News 高分 AI 帖（识别 `x.com` 爆款推文自动标记 `X · HN`）、Hugging Face Daily Papers、TLDR AI、Simon Willison 与 GitHub 新锐 AI 仓库增速雷达；
-  - 支持零代码通过 YAML 扩展任意 **RSS / 自建 RSSHub 推特 List / 第三方 X 或 AI 聚合 JSON API**。
-- **克制交互 · 静置分页不乱飘**：
-  - `board`（默认）：一屏静置呈现 5 条完整信号，无持续滚动焦虑；按设定周期（默认 45s，可设 `0` 为纯手动）静默淡出换批，鼠标移入自动暂停。平时画面零按钮，仅在悬停某条时轻轻浮现 `×` 点掉已看（本地持久记忆并自动补新），悬停右下角可一键「换一批」或「本批已看」；
-  - 同时也保留 `spotlight`（单条大留白呼吸轮播）与 `stream`（连续缓升流）随时切换。
-- **零 Key 开箱即用 + 可选中文提炼**：不配任何付费 API 也能离线缓存稳跑；需要中文扫读时，配置任意 OpenAI-compatible 模型即可在后台异步提炼极简中文并自动过滤水帖。
-- **配套 `/archive` 历史回溯页**：防止“刚飘过去一条好内容没看清”，随时在浏览器里按关键词和来源回翻过去 7 天的全部信号。
+![使用公开信息源的桌面预览，已关闭配图](./docs/preview-board.png)
 
----
+## 自己安装
 
-## 快速上手
+原生桌面需要 macOS 13 或更新版本、Node.js 22.12 及以上版本、npm 和 Apple 命令行工具。缺少命令行工具时，先执行 `xcode-select --install`。应用会按这台 Mac 的处理器架构编译。
 
-环境要求：**Node.js >= 20**，以及从 Mac App Store 免费安装的 **[Plash](https://sindresorhus.com/plash)**。
-
-```bash
+```sh
 git clone https://github.com/xSCx/voidfeed.git
 cd voidfeed
-npm install
-npm run build
-npm start
+npm ci
+npm run desktop
 ```
 
-打开 **Plash → Add Website…** 填入：
+启动后保持终端运行。关闭阅读窗口，桌面仍会显示信息流。按 ⌘1 重新打开阅读窗口，⌘2 切换桌面显示，⌘Q 退出。通过「窗口 → 显示器」切换屏幕。桌面会避开菜单栏和 Dock。
 
-```text
-http://127.0.0.1:4173/
+- 只想先看桌面，可以运行 `npm run desktop -- --wallpaper`。已经编译过，后续可以用 `node scripts/desktop.mjs` 直接启动。
+- 只用浏览器或 [Plash](https://sindresorhus.com/plash)，运行 `npm run build && npm start`，再打开[信息流](http://127.0.0.1:4173/)或[归档](http://127.0.0.1:4173/archive)。
+- 本机已经运行 Voidfeed 服务时，用 `npm run desktop -- --attach` 连接。退出桌面应用后，原来的服务会继续运行。
+
+## 选择摘要、提问和用量统计
+
+**可以用一个 Agent 做摘要，只看另一个 Agent 的用量。** 例如，用 Claude Code 生成中文摘要，保留原文标题，只统计 Codex 用量，并在阅读区提问。
+
+先运行这条命令预览配置。
+
+```sh
+npm run -s configure -- --agent claude --lang bilingual --usage codex --ask inline
 ```
 
-浏览器随时查看 7 天历史与源状态诊断：
+确认后，首次安装可以加上 `--write` 写入 `~/.voidfeed/config.yaml`。已有配置时，命令会停止写入。项目目录下的 `voidfeed.yaml`、`voidfeed.yml` 优先于用户目录配置。修改后重启服务。只使用可信的配置文件。
 
-```text
-http://127.0.0.1:4173/archive
+| 想做什么 | 配置方式 |
+| --- | --- |
+| 固定在第二块屏幕 | `--screen 2`。可用 `npm run setup` 查看屏幕编号和可用尺寸。桌面图标多时调大 `display.safeMargin.right`，使用台前调度时调大 `left`。 |
+| 只看原文 | `--agent off`。默认保留最多 48 条内容，最长 7 天。 |
+| 生成中文标题和简报 | 先在终端登录，再选 `--agent codex`、`--agent claude` 或 `--agent agy --model 模型名`。搭配 `--lang zh` 或 `--lang bilingual`。 |
+| 使用其他命令行助手 | 用 `--agent command --binary 绝对路径` 指定可信程序。程序从标准输入读提示词，向标准输出返回要求的 JSON。固定参数写入 `llm.args` 数组。 |
+| 使用兼容 Chat Completions 的接口 | `--agent openai-compatible --base-url https://api.openai.com/v1 --model 模型名`。接口需支持 JSON 对象回复。密钥通过服务环境变量 `VOIDFEED_LLM_API_KEY` 提供。 |
+| 对文章提问 | 默认 `--ask copy` 复制问题和原文链接。`--ask inline` 把问题、标题和摘录交给当前模型。`--ask ghostty-agy` 在 Ghostty 中新开 agy 会话，附上问题和链接。 |
+| 查看用量 | `--usage codex,claude,agy`，按需选一个或多个。Codex 和 agy 可查询额度，Claude Code 只显示本地 token 统计。金额按 API 价格估算，实际费用以账单为准。 |
+| 个人 X 首页 | `--x` 开启本机接收，之后还需要在 Chrome 里单独开启同步。 |
+
+开启 AI 后，定时刷新会将标题和摘录发给所选模型，点开简报时会发送文章内容。模型可能消耗订阅额度或产生费用，命令行工具也可能保存会话。不同版本支持的命令参数可能不同，调用失败时不会自动切换供应商。外部文章可能包含恶意指令，请限制自定义助手的工具权限。
+
+用量统计会读取所选 Agent 的本机会话文件，页面只展示汇总数据。Codex 和 agy 还会通过各自的命令行工具查询额度。公开源和配图会访问相应网站。配置、缓存和已读记录默认保存在 `~/.voidfeed/`。服务只监听本机地址，同一台电脑上的其他进程也可以读取，请勿公开转发端口。
+
+### 公开信息源
+
+默认每 15 分钟更新 27 个公开源。打开 [归档页](http://127.0.0.1:4173/archive)，展开「公开源」即可查看各源本轮抓取量、当前入选量和最新内容时间。一个源可以正常更新，但最近没有符合条件的内容。
+
+- 官方发布与产品更新覆盖 OpenAI、Anthropic、DeepMind、DeepSeek、Claude、Hugging Face、Codex、Claude Code、Cursor、Gemini CLI、OpenCode、Ollama、GitHub Copilot、Vercel 和 Cloudflare。
+- 个人文章和分析包括 Simon Willison、Andrej Karpathy、Armin Ronacher、Sebastian Raschka 和 Interconnects。
+- 社区、论文和媒体包括 HN、GitHub Trending、Hugging Face Papers、AINews、TLDR AI、量子位和 TechCrunch AI。
+
+同一事件优先保留官方原文。开启命令行模型和降噪后，还会比较中英文标题，合并同一事件的不同报道。日报超过 72 小时不再展示。GitHub Trending 显示首次收录时间。自定义的 `sources` 列表会替换默认列表，更新旧配置时请对照示例。
+
+### 锁屏时暂停用量采集和 X API 查询
+
+在 macOS 上，分别将 `usage.onlyWhenActive` 和 `xWatch.onlyWhenActive` 设为 `true`，即可在锁屏、熄屏、切换用户或无法判断状态时暂停对应的任务。运行 `npm run build` 时需要安装 macOS 命令行工具，才能编译屏幕状态检测程序。检测程序只读取会话和显示器状态。
+
+启用后，默认每 30 分钟采集一次。解锁时如果已到采集时间，只补采一次。X 在亮屏且解锁时尝试补查一批，保留预算和同一账号 15 分钟的查询间隔。刚查过一分钟内不重复触发，频繁解锁最多每 15 分钟提前补查一次。公开信息源仍按原周期刷新。
+
+### 可选的 X 官方账号跟踪
+
+默认关闭，使用前请先核对 [X API 单价及支出上限](https://docs.x.com/x-api/getting-started/pricing)。在个人配置中加入以下独立设置，不需要改动 `sources`。
+
+```yaml
+xWatch:
+  enabled: false
+  handles: [OpenAI, AnthropicAI, GoogleDeepMind, deepseek_ai, karpathy, bcherny, simonw, steipete]
+  accountsPerRefresh: 2
+  aiOnlyHandles: []
+  dailyReads: 30
+  totalReads: 2000
 ```
 
-### 搭配 Plash 的实用技巧
+启用需把 `enabled` 改为 `true`。服务优先读取环境变量 `VOIDFEED_X_BEARER_TOKEN`，macOS 上未设置时从登录钥匙串读取服务名 `com.voidfeed.x-api.read`、账户名 `voidfeed` 对应的凭证。密钥不要写入仓库。服务启动和定时刷新时会查询 X，默认每 15 分钟一批，每批 1 到 6 个，优先查最久未更新的。示例每批 2 个，8 个账号约需一小时。混合话题账号可同时列入 `aiOnlyHandles`，让 X 在返回帖子前按 AI 关键词过滤。首次只查最近 48 小时，之后按每个账号上次的帖子 ID 增量读取，排除回复和转帖。单次最多取最新 10 条，发帖密集时可能漏掉更早的内容。
 
-- 建议勾选 **Deactivate while on battery**（用电池时停用）保续航。
-- 为 **Browsing Mode（浏览模式）** 绑一个快捷键：看到感兴趣的信号时开启浏览模式，鼠标悬停即自动暂停滚动，点击直接跳转原推或原文。
+服务在缓存目录的 `x-watch-reads.json` 记录预算，每次请求前先预留 10 条，成功后按返回数结算。网络异常保留预留量。剩余额度不足 10 条时不发请求。日限额按 UTC 重置，总限额不自动重置。删除或更换账本会重置本地计数，请同时设置平台支出上限。页面刷新和 doctor 不调用付费接口。设置 `x.enabled: false` 可以停用个人首页采集，改在归档页查看 X API 查询状态和本地预算。
 
----
+### 用日常 Chrome 里的 X 账号同步
 
-## URL 参数（无需改配置，多壁纸随心切）
+自动访问可能触发平台限制，存在账号风险。确认接受后，将个人配置中的 `x.enabled` 设为 `true` 并重启服务。
 
-可以直接在 Plash 里添加多条不同风格的 URL：
+1. 打开 [管理页](http://127.0.0.1:4173/archive#x)，复制扩展文件夹路径。
+2. 在 Chrome 地址栏输入 `chrome://extensions`，开启「开发者模式」，点「加载已解压的扩展程序」，选择项目里的 `chrome-extension` 文件夹。Mac 上可按 ⌘ ⇧ G 粘贴路径。
+3. 在自动打开的管理页点「开启自动同步」。扩展会立即读取一次 X 首页，此后每 15 分钟自动更新。点「暂停同步」可停止接收新帖，已保留的内容会随缓存过期。
 
-```text
-# 静置分页，每 60 秒自动换一批，居左避开右侧桌面图标
-http://127.0.0.1:4173/?mode=board&size=5&rotate=60&align=left
+扩展只连接本机的 4173 端口，不读取密码、Cookie 和私信。保留一个普通 Chrome 窗口即可，无需打开 X。扩展每次新建一个后台标签页，最多滚动 4 次、选取 12 条候选，然后自动关闭。切到这个标签页会中止本轮采集并保留页面。电脑休眠或退出 Chrome 时暂停。默认跳过广告、回复、过短和互动少的帖子，最多保留 16 条。未开启 AI 时只做本地筛选。开启后，初筛通过的文字片段会交给配置的模型，只有模型明确保留并生成中文摘要的帖子才会显示。模型超时或出错时可在管理页点「立即同步」重试。
 
-# 纯手动换一批（不自动翻页）
-http://127.0.0.1:4173/?mode=board&rotate=0
+## 阅读和切换
 
-# 大留白单条呼吸浮现模式
-http://127.0.0.1:4173/?mode=spotlight&theme=editorial
+默认静置分页，每 45 秒换一批。按 N 换一批，← 回到上一批，X 标记本批已读，M 切换模式，Esc 退出阅读。可在浏览器试用[手动翻页](http://127.0.0.1:4173/?mode=board&rotate=0)、[单条轮播](http://127.0.0.1:4173/?mode=spotlight)或[连续滚动](http://127.0.0.1:4173/?mode=stream)。
+
+点开文章后，阅读区会暂停轮播。开启 AI 后可生成中文简报，材料不足时会说明依据。完整简报在本机缓存 24 小时，摘录和讨论简报缓存 30 分钟。
+
+## 登录自启与卸载
+
+先退出手动启动的服务，再选一种方式。以下命令会替换当前用户已有的 `com.voidfeed.agent` 登录项。
+
+```sh
+scripts/install-launchd.sh --desktop   # 登录时启动桌面和服务
+scripts/install-launchd.sh             # 只启动后台服务
+scripts/install-launchd.sh --uninstall # 移除登录项，保留配置和数据
 ```
 
-支持参数：`mode=board|spotlight|stream`、`size=5`、`rotate=45`（0 为纯手动）、`theme=editorial|terminal`、`lang=zh|bilingual|original`、`images=1|0`、`align=center|left|right`、`status=1|0`；快捷键：`→ / N` 换一批、`←` 上一批、`X` 标本批已看、`Space` 暂停、`M` 切模式、`L` 切语言、`I` 开关配图。
+登录项不会复制终端里的密钥和代理设置。服务日志在 `~/.voidfeed/logs/`。遇到空白页时，先查看[服务状态](http://127.0.0.1:4173/api/health)和归档页。运行 `node dist/cli.js doctor` 会刷新信息源，已开启模型时可能消耗额度。
 
----
-
-## 自定义配置与扩展信息源
-
-生成个人配置文件 `~/.voidfeed/config.yaml`：
-
-```bash
-node dist/cli.js init
-```
-
-参考 [`voidfeed.example.yaml`](./voidfeed.example.yaml)，可自由增删数据源、调整 macOS 菜单栏/Dock 安全边距、接入自建 RSSHub X List 或第三方 JSON 接口，以及开启可选 LLM 中文提炼（环境变量 `VOIDFEED_LLM_API_KEY`）。
-
-> **代理支持**：自动遵循当前终端的 `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY`。
-
----
-
-## 常用 CLI 与 macOS 开机自启
-
-```bash
-node dist/cli.js doctor    # 逐个测试所有数据源连通性与耗时
-node dist/cli.js fetch     # 单次抓取并写入本地缓存
-node dist/cli.js start     # 启动本地服务与后台定时刷新
-```
-
-一键注册为 macOS `LaunchAgent` 开机静默自启（自动继承当前终端代理配置）：
-
-```bash
-chmod +x scripts/install-launchd.sh
-./scripts/install-launchd.sh
-# 卸载：./scripts/install-launchd.sh --uninstall
-```
-
----
-
-## License
+开发者可运行 `npm run typecheck && npm test` 做离线检查，运行 `npm run build:desktop` 构建应用。`dist/Voidfeed.app` 需要配合本机 Node 服务使用。完整配置和自定义信息源请看[示例文件](./voidfeed.example.yaml)。
 
 [MIT](./LICENSE) © 2026 xSCx

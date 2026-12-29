@@ -1,4 +1,5 @@
-import type { SignalItem } from '../types.js';
+import { sameVersion } from './events.js';
+import type { SignalItem, SourceConfig } from '../types.js';
 import { jaccardSimilarity, normalizeUrl, tokenizeForSimilarity } from '../utils/text.js';
 
 function computeRankWeight(item: SignalItem, nowMs: number): number {
@@ -10,24 +11,24 @@ function computeRankWeight(item: SignalItem, nowMs: number): number {
   const recencyMultiplier = 1 / Math.pow(1 + ageHours / 18, 0.55);
   const crossSourceBoost = item.alsoOn && item.alsoOn.length > 0 ? 12 : 0;
   const mediaBoost = item.imageUrl ? 5 : 0;
-  return item.score * recencyMultiplier + crossSourceBoost + mediaBoost;
+  return (item.score + (item.firstParty ? 16 : 0) + crossSourceBoost + mediaBoost) * recencyMultiplier;
 }
 
 export function dedupeAndRank(
   items: SignalItem[],
-  opts: { maxItems: number; retentionHours: number; nowMs?: number }
+  opts: { maxItems: number; retentionHours: number; nowMs?: number; sources?: SourceConfig[] }
 ): SignalItem[] {
   const nowMs = opts.nowMs ?? Date.now();
-  const cutoffMs = nowMs - opts.retentionHours * 3_600_000;
+  const rules = new Map(opts.sources?.map(src => [src.id, src]));
 
   // Filter stale items, keep highest base score first when deciding canonical representative
   const eligible = items
     .filter((item) => {
       const ts = Date.parse(item.publishedAt);
-      if (Number.isNaN(ts)) return true;
-      return ts >= cutoffMs;
+      const hours = Math.min(opts.retentionHours, rules.get(item.sourceId)?.maxAgeHours ?? Infinity);
+      return Number.isFinite(ts) && ts >= nowMs - hours * 3_600_000 && ts <= nowMs + 3_600_000;
     })
-    .sort((a, b) => b.score - a.score || Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+    .sort((a, b) => Number(!!b.firstParty) - Number(!!a.firstParty) || b.score - a.score || Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
 
   const kept: Array<{ item: SignalItem; normUrl: string; tokens: Set<string> }> = [];
 
@@ -43,7 +44,7 @@ export function dedupeAndRank(
         break;
       }
       const sim = jaccardSimilarity(existing.tokens, tokens);
-      if (sim >= 0.52) {
+      if (sim >= 0.52 && sameVersion(existing.item.title, candidate.title)) {
         duplicateOf = existing;
         break;
       }
@@ -51,23 +52,44 @@ export function dedupeAndRank(
 
     if (duplicateOf) {
       const target = duplicateOf.item;
+      // Never copy private text or authors onto a public signal sent for enrichment.
+      if (candidate.fromExtension && !target.fromExtension) continue;
+      if (candidate.id === target.id && candidate.alsoOn) {
+        const labels = new Set([...(target.alsoOn ?? []), ...candidate.alsoOn]);
+        labels.delete(target.sourceLabel);
+        target.alsoOn = [...labels];
+      }
       if (candidate.sourceId !== target.sourceId && candidate.sourceLabel !== target.sourceLabel) {
         const also = new Set(target.alsoOn ?? []);
+        if (!also.has(candidate.sourceLabel)) target.score = Math.min(100, target.score + 10);
         also.add(candidate.sourceLabel);
         target.alsoOn = [...also];
-        target.score = Math.min(100, target.score + 10);
         target.hot = true;
       } else if (candidate.sourceLabel.startsWith('X · ') && !target.sourceLabel.startsWith('X · ')) {
         target.sourceLabel = candidate.sourceLabel;
       }
-      // Preserve previously enriched Chinese text and resolved media if present on either copy
+      if (target.firstParty && candidate.sourceId !== target.sourceId) continue;
+      if (target.sourceId === 'hn-ai' && candidate.id === target.id && candidate.fetchedAt > target.fetchedAt) {
+        target.summary = candidate.summary;
+        target.fetchedAt = candidate.fetchedAt;
+      }
+      // Preserve previously enriched Chinese text, breaking verdict, and resolved media if present on either copy
+      if (candidate.id === target.id && candidate.editorRevision) target.editorRevision = candidate.editorRevision;
       if (!target.titleZh && candidate.titleZh) target.titleZh = candidate.titleZh;
       if (!target.summaryZh && candidate.summaryZh) target.summaryZh = candidate.summaryZh;
       if (!target.summary && candidate.summary) target.summary = candidate.summary;
       if (!target.author && candidate.author) target.author = candidate.author;
       if (!target.imageUrl && candidate.imageUrl) target.imageUrl = candidate.imageUrl;
-      // Use newer timestamp if closer to now
-      if (Date.parse(candidate.publishedAt) > Date.parse(target.publishedAt)) {
+      if (candidate.breaking && !target.breaking) {
+        target.breaking = true;
+        if (candidate.breakingReason) target.breakingReason = candidate.breakingReason;
+      } else if (!target.breakingReason && candidate.breakingReason) {
+        target.breakingReason = candidate.breakingReason;
+      }
+      if (candidate.breakingChecked) target.breakingChecked = true;
+      // Reappearing on a rolling daily chart does not constitute a new release.
+      if (target.sourceId === 'github-ai' && candidate.id === target.id &&
+          Date.parse(candidate.publishedAt) < Date.parse(target.publishedAt)) {
         target.publishedAt = candidate.publishedAt;
       }
       continue;
@@ -80,30 +102,27 @@ export function dedupeAndRank(
     });
   }
 
+  const sourceCounts = new Map<string, number>();
   const ranked = kept
     .map((entry) => entry.item)
     .sort((a, b) => computeRankWeight(b, nowMs) - computeRankWeight(a, nowMs))
+    .filter(it => {
+      const count = sourceCounts.get(it.sourceId) ?? 0;
+      if (count >= (rules.get(it.sourceId)?.poolLimit ?? Infinity)) return false;
+      sourceCounts.set(it.sourceId, count + 1);
+      return true;
+    })
     .slice(0, opts.maxItems);
 
-  // Gently interleave so no single source dominates consecutive rows on the desktop stream
+  // Prefer five distinct sources per page without pulling very old items to the top.
   const interleaved: SignalItem[] = [];
-  const pool = [...ranked];
-  while (pool.length > 0) {
-    const lastId = interleaved.length > 0 ? interleaved[interleaved.length - 1].sourceId : undefined;
-    const prevId = interleaved.length > 1 ? interleaved[interleaved.length - 2].sourceId : undefined;
-    const mustSwitch = lastId !== undefined && lastId === prevId;
-
-    let pickIdx = 0;
-    if (mustSwitch) {
-      const altIdx = pool.findIndex((it) => it.sourceId !== lastId);
-      if (altIdx !== -1) pickIdx = altIdx;
-    } else if (lastId !== undefined && pool[0].sourceId === lastId) {
-      // Prefer diversifying if another source is within top 3 candidates
-      const altIdx = pool.slice(0, 4).findIndex((it) => it.sourceId !== lastId);
-      if (altIdx !== -1) pickIdx = altIdx;
-    }
-
-    interleaved.push(pool.splice(pickIdx, 1)[0]);
+  while (ranked.length) {
+    const recent = new Set(interleaved.slice(-4).map(it => it.sourceId));
+    const floor = computeRankWeight(ranked[0], nowMs) * 0.62;
+    const next = ranked.findIndex(it => !recent.has(it.sourceId) && computeRankWeight(it, nowMs) >= floor);
+    const last = interleaved.at(-1)?.sourceId;
+    const alternate = next >= 0 ? next : ranked.findIndex(it => it.sourceId !== last);
+    interleaved.push(ranked.splice(Math.max(0, alternate), 1)[0]);
   }
 
   return interleaved;

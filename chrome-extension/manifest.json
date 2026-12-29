@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "voidfeed · X 首页",
+  "version": "1.1.0",
+  "description": "每 15 分钟在独立后台标签页同步 X 首页，经本机筛选后更新 voidfeed。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAy2lvQet8lgFUeARVxORwS6G49BRAd1kmAx9cJGICXKyHnD+BYkY6VTq3QxBgvSD8x15Zf2Hk0zXs8/5e4ZvnXNcl7fBiwGTVGc5s5sNgvaX7Kez9SpOuxwmlBDMoHIG7Bb3yQDa5TAV6wE06knyEfj6mTOyKdl7e2o+1vIgt3cQYglEb2Mq+WpER9jzz7kbXZE5kef6YgCq2ZSdboz0w6AE3d0N2zvqqtKpt4Kk1nEnqr8uGSimCc0sjB1Uwpj0fe5qSGjgD2hKnd3An4DqcLgI341ME8zNrpAKHGchuscyWcaMBSwtziO5vs0AFz1AFrxelBRQsw2XgVHRhSB+vYwIDAQAB",
+  "permissions": [
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "管理 voidfeed 同步"
+  },
+  "externally_connectable": {
+    "matches": [
+      "http://127.0.0.1/*"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://x.com/*"
+      ],
+      "js": [
+        "timeline.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

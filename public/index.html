@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -8,48 +8,7 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body class="wallpaper-body mode-board theme-editorial align-center">
-    <main class="stage" aria-label="AI signal desk">
-      <!-- Mode 1: Board (Calm Static Page with Periodic Rotation & Restrained Dismiss) -->
-      <section class="board-stage" id="boardStage">
-        <div class="board-list" id="boardList"></div>
-      </section>
-
-      <!-- Mode 2: Stream (Optional Continuous Slow Upward Drift) -->
-      <section class="stream-viewport" id="streamViewport">
-        <div class="stream-track" id="streamTrack"></div>
-      </section>
-
-      <!-- Mode 3: Spotlight (Optional Single-Item Breathing Drift) -->
-      <section class="spotlight-stage" id="spotlightStage">
-        <article class="spotlight-card" id="spotlightCard">
-          <div class="spotlight-top-row">
-            <div class="signal-meta" id="spotlightMeta"></div>
-            <button class="signal-dismiss spotlight-dismiss" id="spotlightDismiss" type="button" title="Mark as read (X)" aria-label="Mark as read">×</button>
-          </div>
-          <a class="spotlight-link" id="spotlightLink" href="#" target="_blank" rel="noopener noreferrer">
-            <h1 class="spotlight-title" id="spotlightTitle"></h1>
-            <p class="spotlight-summary" id="spotlightSummary"></p>
-            <p class="spotlight-original" id="spotlightOriginal"></p>
-            <div class="spotlight-media" id="spotlightMedia">
-              <img id="spotlightImg" alt="" />
-            </div>
-          </a>
-        </article>
-        <div class="spotlight-progress-wrap">
-          <div class="spotlight-bar"><div class="spotlight-bar-fill" id="spotlightBarFill"></div></div>
-          <span class="spotlight-counter" id="spotlightCounter">01 / 01</span>
-        </div>
-      </section>
-    </main>
-
-    <div class="empty-state" id="emptyState">
-      <div class="empty-label" id="emptyLabel">VOIDFEED · LISTENING FOR SIGNALS</div>
-      <div class="empty-actions" id="emptyActions">
-        <button class="hud-btn" id="btnEmptyRefresh" type="button">刷新信号</button>
-        <button class="hud-btn" id="btnEmptyRestore" type="button">恢复已看</button>
-      </div>
-    </div>
-
+    <!-- Top-Right Ambient HUD (safely below Menu Bar, far away from auto-hide bottom Dock & left Stage Manager) -->
     <aside class="ambient-hud" id="ambientHud">
       <div class="hud-controls">
         <button class="hud-btn is-primary" id="btnNextBatch" type="button" title="Next batch (→ or N)">换一批</button>
@@ -58,17 +17,108 @@
         <button class="hud-btn" id="btnMode" type="button" title="Cycle Board / Spotlight / Stream (M)">分页</button>
         <button class="hud-btn" id="btnLang" type="button" title="Cycle Chinese / Bilingual / Original (L)">中文</button>
         <button class="hud-btn" id="btnImages" type="button" title="Toggle thumbnails (I)">配图</button>
-        <a class="hud-btn" href="/archive" target="_blank" rel="noopener noreferrer">历史 ↗</a>
-      </div>
-      <div class="status-line">
-        <span class="board-timer-bar" id="boardTimerBar"><span class="board-timer-fill" id="boardTimerFill"></span></span>
-        <span class="status-dot is-live" id="statusDot"></span>
-        <span id="statusClock">--:--</span>
-        <span>·</span>
-        <span id="statusMeta">0 SIGNALS</span>
+        <button class="hud-btn" id="btnUsage" type="button" title="Toggle AI Usage rail (U)">用量</button>
+        <button class="hud-btn" id="btnXAuth" type="button" title="管理 X 信息流">连接 X</button>
+        <a class="hud-btn" href="/archive" target="_blank" rel="noopener noreferrer">管理 ↗</a>
       </div>
     </aside>
 
-    <script src="/app.js"></script>
+    <!-- Safe Desktop Stage: clears Menu Bar (top), Stage Manager (left), and auto-hide Dock (bottom) -->
+    <main class="stage" aria-label="AI signal & usage desk">
+      <div class="desk-grid" id="deskGrid">
+        <!-- Main Column: Zone 1 (Pinned headline or daily digest) + Zone 2 (Curated Signal Feed) -->
+        <div class="main-column">
+          <!-- Zone 1: 重点消息与过去 24 小时摘要 -->
+          <section class="breaking-zone" id="breakingZone" aria-label="重点消息" hidden>
+            <div class="breaking-list" id="breakingList"></div>
+          </section>
+
+          <!-- Zone 2: 信息流 (Board / Stream / Spotlight) -->
+          <section class="feed-zone" id="feedZone" aria-label="信息流">
+            <!-- Mode 1: Board (Calm Static Page with Periodic Rotation & Restrained Dismiss) -->
+            <section class="board-stage" id="boardStage">
+              <div class="board-list" id="boardList"></div>
+            </section>
+
+            <!-- Mode 2: Stream (Optional Continuous Slow Upward Drift) -->
+            <section class="stream-viewport" id="streamViewport">
+              <div class="stream-track" id="streamTrack"></div>
+            </section>
+
+            <!-- Mode 3: Spotlight (Optional Single-Item Breathing Drift) -->
+            <section class="spotlight-stage" id="spotlightStage">
+              <article class="spotlight-card" id="spotlightCard">
+                <div class="spotlight-top-row">
+                  <div class="signal-meta" id="spotlightMeta"></div>
+                  <button class="signal-dismiss spotlight-dismiss" id="spotlightDismiss" type="button" title="标为已看" aria-label="Mark as read">×</button>
+                </div>
+                <button type="button" class="spotlight-link brief-trigger" id="spotlightLink" aria-expanded="false">
+                  <h1 class="spotlight-title" id="spotlightTitle"></h1>
+                  <p class="spotlight-summary" id="spotlightSummary"></p>
+                  <p class="spotlight-original" id="spotlightOriginal"></p>
+                  <div class="spotlight-media" id="spotlightMedia">
+                    <img id="spotlightImg" alt="" />
+                  </div>
+                </button>
+              </article>
+              <div class="spotlight-progress-wrap">
+                <div class="spotlight-bar"><div class="spotlight-bar-fill" id="spotlightBarFill"></div></div>
+                <span class="spotlight-counter" id="spotlightCounter">01 / 01</span>
+              </div>
+            </section>
+
+            <div class="empty-state" id="emptyState">
+              <div class="empty-label" id="emptyLabel">VOIDFEED · LISTENING FOR SIGNALS</div>
+              <div class="empty-actions" id="emptyActions">
+                <button class="hud-btn" id="btnEmptyRefresh" type="button">刷新信号</button>
+                <button class="hud-btn" id="btnEmptyRestore" type="button">恢复已看</button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Zone 3: AI Usage Rail (AGY + Codex 5h/weekly quotas, reset times, today & 30d tokens/value) -->
+        <aside class="usage-zone" id="usageZone" aria-label="AI Usage">
+          <button id="btnUsageRefresh" class="usage-refresh" type="button" title="刷新额度" aria-label="刷新额度">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/>
+            </svg>
+          </button>
+          <div class="usage-providers" id="usageProviders">
+            <div class="usage-loading">正在读取用量…</div>
+          </div>
+
+          <div class="usage-totals" id="usageTotals">
+            <div class="usage-total-cell">
+              <div class="usage-total-label">今日消耗</div>
+              <div class="usage-total-value" id="totalTodayUsd">--</div>
+              <div class="usage-total-sub" id="totalTodayTok">-- tok</div>
+            </div>
+            <div class="usage-total-cell">
+              <div class="usage-total-label">近 30 天消耗</div>
+              <div class="usage-total-value" id="total30dUsd">--</div>
+              <div class="usage-total-sub" id="total30dTok">-- tok</div>
+            </div>
+          </div>
+
+          <div class="x-rail-footer" id="xRailFooter">
+            <div class="x-rail-status">
+              <span class="x-dot" id="xRailDot"></span>
+              <span class="x-rail-text" id="xRailText">X · Chrome 扩展</span>
+            </div>
+            <button class="x-rail-action" id="xRailAction" type="button">连接 X</button>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <!-- Optional diagnostic overlay (?safeGuide=1) to verify Stage Manager & Dock clearance -->
+    <div class="safe-guide" id="safeGuide" hidden>
+      <div class="safe-guide-stage">STAGE MANAGER (LEFT)</div>
+      <div class="safe-guide-dock">AUTO-HIDE DOCK SAFE BUFFER (BOTTOM)</div>
+    </div>
+
+    <script src="/brief.js"></script>
+    <script type="module" src="/app.js"></script>
   </body>
 </html>

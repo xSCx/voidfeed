@@ -1,10 +1,15 @@
+import type { PricingOverrides } from './usage/pricing.js';
+import type { XConfig } from './x/types.js';
+
 export type SourceKind =
   | 'ainews-twitter'
   | 'hackernews'
   | 'huggingface'
   | 'github'
   | 'rss'
-  | 'json';
+  | 'json'
+  | 'x-watch'
+  | 'x-timeline';
 
 export type DisplayMode = 'board' | 'stream' | 'spotlight';
 export type DisplayTheme = 'editorial' | 'terminal';
@@ -17,6 +22,7 @@ export interface SignalItem {
   sourceLabel: string;
   title: string;
   summary?: string;
+  editorRevision?: number;
   titleZh?: string;
   summaryZh?: string;
   author?: string;
@@ -27,8 +33,13 @@ export interface SignalItem {
   fetchedAt: string;
   score: number;
   hot?: boolean;
+  breaking?: boolean;
+  breakingReason?: string;
+  breakingChecked?: boolean;
   tags: string[];
   alsoOn?: string[];
+  fromExtension?: boolean;
+  firstParty?: boolean;
 }
 
 export interface JsonFieldMapping {
@@ -51,9 +62,32 @@ export interface SourceConfig {
   url?: string;
   keywords?: string[];
   minPoints?: number;
+  poolLimit?: number;
+  maxAgeHours?: number;
+  firstParty?: boolean;
+  releaseProduct?: string;
+  handles?: string[];
+  aiOnlyHandles?: string[];
+  accountsPerRefresh?: number;
+  onlyWhenActive?: boolean;
+  dailyReads?: number;
+  totalReads?: number;
+  watchLedger?: string;
+  listing?: 'anthropic' | 'deepseek';
   days?: number;
   headers?: Record<string, string>;
   jsonMap?: JsonFieldMapping;
+  // X timeline specific options
+  tab?: 'following' | 'for-you';
+  listUrl?: string;
+  minLikes?: number;
+  includeReplies?: boolean;
+  includeRetweets?: boolean;
+  maxScrolls?: number;
+  timeoutMs?: number;
+  profileDir?: string;
+  stateFile?: string;
+  chromePath?: string;
 }
 
 export interface SafeMarginConfig {
@@ -64,6 +98,7 @@ export interface SafeMarginConfig {
 }
 
 export interface DisplayConfig {
+  screen?: number;
   mode: DisplayMode;
   theme: DisplayTheme;
   lang: DisplayLang;
@@ -73,11 +108,21 @@ export interface DisplayConfig {
   alignment: DisplayAlign;
   showStatusBar: boolean;
   showImages: boolean;
+  showUsage: boolean;
   spotlightSeconds: number;
+  breakingMaxItems: number;
+  breakingMaxAgeHours: number;
   safeMargin: SafeMarginConfig;
 }
 
 export interface LlmConfig {
+  provider?: 'agy' | 'codex' | 'claude' | 'command' | 'openai-compatible';
+  binaryPath?: string;
+  args?: string[];
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  agyPath?: string;
+  briefModel?: string;
+  briefEffort?: LlmConfig['effort'];
   enabled: boolean;
   baseUrl: string;
   apiKeyEnv: string;
@@ -86,7 +131,26 @@ export interface LlmConfig {
   filterNoise: boolean;
 }
 
+export interface UsageProviderConfig {
+  enabled?: boolean;
+  binaryPath?: string;
+  brainDir?: string;
+  sessionsDir?: string;
+  archivedSessionsDir?: string;
+}
+
+export interface UsageConfig {
+  enabled: boolean;
+  onlyWhenActive?: boolean;
+  intervalMinutes: number;
+  agy: UsageProviderConfig;
+  codex: UsageProviderConfig;
+  claude: UsageProviderConfig;
+  pricingOverrides?: PricingOverrides;
+}
+
 export interface VoidfeedConfig {
+  ask?: 'copy' | 'ghostty-agy' | 'inline';
   server: {
     host: string;
     port: number;
@@ -99,6 +163,9 @@ export interface VoidfeedConfig {
   };
   display: DisplayConfig;
   llm: LlmConfig;
+  usage: UsageConfig;
+  x: XConfig;
+  xWatch?: Pick<SourceConfig, 'enabled' | 'handles' | 'aiOnlyHandles' | 'accountsPerRefresh' | 'onlyWhenActive' | 'dailyReads' | 'totalReads'>;
   sources: SourceConfig[];
 }
 
@@ -109,11 +176,18 @@ export interface SourceStatus {
   ok: boolean;
   count: number;
   durationMs: number;
+  latestPublishedAt?: string;
   error?: string;
   updatedAt: string;
 }
 
+export interface HeadlineRanking {
+  signature: string;
+  ids: string[];
+}
+
 export interface FeedSnapshot {
+  headlines?: HeadlineRanking;
   version: number;
   updatedAt: string;
   items: SignalItem[];
@@ -122,5 +196,5 @@ export interface FeedSnapshot {
 
 export interface SourceAdapter {
   readonly kind: SourceKind;
-  fetch(config: SourceConfig): Promise<SignalItem[]>;
+  fetch(config: SourceConfig, context?: { canPoll: () => boolean; wake: boolean }): Promise<SignalItem[]>;
 }

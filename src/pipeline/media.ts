@@ -24,6 +24,7 @@ const IGNORED_IMAGE_PATTERNS = [
   /sprite/i,
   /emoji/i,
   /icon[-_.]?\d*\.(?:png|svg|ico)/i,
+  /(?:-logo(?:-\d+)?|social-card|\/og\/docs\/changelog)\.(?:png|jpe?g|webp)(?:\?|$)/i,
   /logo[-_.]?(?:dark|light|small)?\.(?:png|svg|jpg|webp)/i,
   /default[-_]?og/i,
   /placeholder/i,

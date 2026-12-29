@@ -22,11 +22,11 @@ export function decodeHtmlEntities(input: string): string {
   return input
     .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => {
       const cp = Number.parseInt(hex, 16);
-      return Number.isFinite(cp) ? String.fromCodePoint(cp) : '';
+      return Number.isFinite(cp) && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
     })
     .replace(/&#([0-9]+);/g, (_, dec: string) => {
       const cp = Number.parseInt(dec, 10);
-      return Number.isFinite(cp) ? String.fromCodePoint(cp) : '';
+      return Number.isFinite(cp) && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
     })
     .replace(/&([a-zA-Z]+);/g, (match, name: string) => NAMED_ENTITIES[name] ?? match);
 }
@@ -66,7 +66,8 @@ export function truncateText(text: string, maxLen: number): string {
 export function normalizeUrl(rawUrl: string): string {
   try {
     const u = new URL(rawUrl.trim());
-    u.hash = '';
+    // Changelog sections are distinct releases sharing the same page.
+    if (!['developers.openai.com', 'api-docs.deepseek.com'].includes(u.hostname)) u.hash = '';
     for (const key of [...u.searchParams.keys()]) {
       if (key.startsWith('utm_') || key === 'ref' || key === 's' || key === 't') {
         u.searchParams.delete(key);

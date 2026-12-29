@@ -1,173 +1,70 @@
-# voidfeed
+# Voidfeed
 
-**Minimalist pitch-black ambient AI & X/Twitter signal wallpaper for macOS [Plash](https://sindresorhus.com/plash).**
+[简体中文](./README.zh-CN.md) · [Setup guide for AI assistants](./AGENTS.md)
 
-[English](./README.md) · [简体中文](./README.zh-CN.md)
+Voidfeed puts AI research, product releases and developer news on your Mac desktop. It refreshes 27 public sources every 15 minutes. Open a story to read an excerpt, follow the original link or copy a question into any assistant. **No account, model or Plash installation is required for the native feed.**
 
-`voidfeed` turns your desktop into a calm, pure-black (`#000000`) editorial stream of high-signal AI updates—curated X/Twitter recaps, frontier papers, Hacker News engineering threads, and fast-rising AI GitHub repos—without card clutter, avatars, engagement bait, or X scraping fragility.
+## Ask your assistant to install it
 
-| Board Mode (Calm Static Page · Default) | Spotlight Mode (Single-Item Breathing) |
-| --- | --- |
-| ![voidfeed board preview](./docs/preview-board.png) | ![voidfeed spotlight preview](./docs/preview-spotlight.png) |
+Paste this into a coding assistant with access to your Mac.
 
----
+> Install https://github.com/xSCx/voidfeed on this Mac. Read AGENTS.md first and run the read-only setup check. Ask me which display, language, AI provider, usage stats, X sync and startup options I want. Preview the settings before writing them, preserve existing settings and verify the result.
 
-## Design Philosophy
+The assistant can run `node scripts/setup.mjs --json` before installing dependencies. It checks available displays and CLI executables without reading session logs or signing in. Personal X, model calls, usage collection and login startup are off by default.
 
-- **Quiet Tech / Ambient First** — Pure `#000000` canvas, muted monochrome typography, smooth top/bottom void fade masks, zero cards or borders. Only cross-source breaking signals earn a subtle amber dot (`●`).
-- **Curated Signal over Raw Firehose** — Instead of fighting X anti-scraping for noisy timelines, `voidfeed` pulls from high-signal curators (including extracting individual `x.com` links from Latent Space's daily **AI Twitter Recap**), deduplicates across sources, and boosts multi-source consensus.
-- **Zero-Key Out of the Box** — Runs locally with zero paid API keys. Optionally enable any OpenAI-compatible model to distill headlines into crisp Chinese and filter low-substance chatter.
-- **Calm Static Page by Default (`board`)** — Instead of restless text scrolling out of reach, `voidfeed` displays a still, full-height page of 5 signals that quietly rotates on a gentle schedule (e.g. every 45s) and pauses on hover. Hover any item to dismiss (`×`) what you've read (persisted locally), or hover the bottom-right corner to step to the next batch.
-- **Plash Native** — Zero visual chrome until you hover in Plash Browsing Mode, configurable safe margins for macOS Menu Bar & Dock, muted darkroom post thumbnails, plus a local `/archive` page to search history or restore dismissed items.
+![Board with public headlines and images disabled](docs/preview-board.png)
 
----
+## Start it yourself
 
-## Quick Start
+For the desktop app use macOS 13 or later, Node.js 22.12+ with npm, and Apple Command Line Tools (`xcode-select --install` if needed). The app builds for the current Mac's architecture. Keep the terminal running during a foreground session.
 
-Requires **Node.js >= 20** and **[Plash](https://sindresorhus.com/plash)** (free on the Mac App Store).
-
-```bash
+```sh
 git clone https://github.com/xSCx/voidfeed.git
 cd voidfeed
-npm install
-npm run build
-npm start
+npm ci
+npm run desktop
 ```
 
-Open **Plash → Add Website…** and enter:
+The app starts a local service, a wallpaper and a reader. Close the reader to leave the desktop visible. Use ⌘1 to reopen it, ⌘2 to toggle the desktop and ⌘Q to quit. Select a display under **窗口 → 显示器**. The wallpaper follows the available area around the menu bar and Dock. The interface is primarily Chinese. Article titles stay in their original language by default.
 
-```text
-http://127.0.0.1:4173/
+- For a browser or [Plash](https://sindresorhus.com/plash), run `npm run build && npm start` and open [the feed](http://127.0.0.1:4173/) or [the archive](http://127.0.0.1:4173/archive).
+- If a Voidfeed server is already running, use `npm run desktop -- --attach`. Quitting the app leaves that server running.
+- Use `npm run desktop -- --wallpaper` to start with the reader closed. To avoid rebuilding, run `node scripts/desktop.mjs` after the first build.
+- The feed keeps up to 48 items for seven days. Use **N** to advance, **←** to go back, **X** to dismiss a page, **M** to change modes and **Esc** to leave a story. Try [spotlight](http://127.0.0.1:4173/?mode=spotlight) or [manual paging](http://127.0.0.1:4173/?mode=board&rotate=0).
+
+## Choose features independently
+
+Run `npm run setup` to inspect the Mac. The first command below previews an example with Claude Code summaries and Codex usage. The second creates a private file only if no config exists.
+
+```sh
+npm run -s configure -- --agent claude --lang bilingual --usage codex --ask inline
+npm run -s configure -- --agent claude --lang bilingual --usage codex --ask inline --write
 ```
 
-Open the searchable 7-day signal history anytime in your browser:
+Edit `~/.voidfeed/config.yaml` and restart to apply changes. Local `voidfeed.yaml` or `voidfeed.yml` takes precedence. Only use trusted config files. [All settings and source templates](voidfeed.example.yaml) are available in the repository. A custom sources list replaces the built-in list.
 
-```text
-http://127.0.0.1:4173/archive
-```
+| Feature | How to select it |
+| --- | --- |
+| Desktop | `--screen 2 --mode board` selects the second display. Set `display.safeMargin.right` for icons or `left` for Stage Manager. |
+| Original articles | `--agent off` keeps local ranking, excerpts and original links. |
+| Chinese summaries | `--agent codex`, `--agent claude` or `--agent agy --model NAME`, with `--lang zh` or `--lang bilingual`. Sign in to the chosen CLI first. |
+| Other agents | `--agent command --binary /absolute/path/to/wrapper`. The wrapper reads one prompt on stdin and returns only the requested JSON on stdout. Optional `llm.args` is a list of literal arguments. |
+| Chat Completions | `--agent openai-compatible --base-url https://api.openai.com/v1 --model NAME`. Set `VOIDFEED_LLM_API_KEY` in the service environment. The endpoint must support JSON object responses. |
+| Questions | `--ask copy` copies the question and original URL. `inline` sends the question, title and excerpt to the selected model. `ghostty-agy` sends the URL and question to an interactive agy tab in Ghostty. |
+| Usage | `--usage codex,claude,agy` accepts any subset. Codex and agy support quota queries. Claude Code shows local tokens only. Cost estimates are approximate API equivalents. |
+| X Home | `--x` enables the bridge. Load `chrome-extension/` unpacked in Chrome developer mode and opt in at [X settings](http://127.0.0.1:4173/archive#x). Only port 4173 is supported. |
 
-### Recommended Plash Settings
+## Data and costs
 
-- Enable **Deactivate while on battery** to preserve MacBook battery life.
-- Bind a global shortcut for **Browsing Mode**: toggle it whenever a signal catches your eye, hover to freeze scrolling, and click to open the original X post or paper.
+- Public mode contacts publishers and image hosts. Settings, cache and read history normally live in `~/.voidfeed/`. The service listens on loopback. Other local processes can read it. Keep it off public networks.
+- Enabling AI sends headlines and excerpts to the chosen provider on refresh and article text on demand. CLIs can retain history and consume quota. CLI flags vary by version. Check local help before enabling. There is no automatic provider fallback. Run trusted, tool-restricted adapters only. External article text is untrusted.
+- Usage collection reads selected local session files and returns aggregates. Codex and agy also request quota through their CLIs. Enable `usage.onlyWhenActive` to pause on a locked or sleeping Mac.
+- The Chrome extension checks the signed-in X Home in a temporary tab every 15 minutes while Chrome is open. Automation carries account risk. With AI enabled, selected excerpts go to the model. Pause on the settings page. The separate `xWatch` feature uses the paid X API. Review [pricing](https://docs.x.com/x-api/getting-started/pricing) and set a platform spending cap before enabling it. Local read counters reset if their file is removed.
 
----
+## Login, diagnostics and development
 
-## Display Modes & URL Parameters
+Stop the foreground session first. Run `scripts/install-launchd.sh --desktop` to start the wallpaper at login or omit `--desktop` for just the server. This replaces the current user's com.voidfeed.agent job. It does not copy shell API keys or proxy settings. Logs are in `~/.voidfeed/logs`. Remove the job with `scripts/install-launchd.sh --uninstall`. This keeps your data.
 
-Override layout per Plash wallpaper directly via query string:
+Check [health](http://127.0.0.1:4173/api/health) or the archive for source failures. `node dist/cli.js doctor` refreshes enabled sources and can use model quota. Use `npm run typecheck && npm test` for offline tests and `npm run build:desktop` to build the local app. The app in dist needs the Node service.
 
-| Parameter | Values | Default | Notes |
-| --- | --- | --- | --- |
-| `mode` | `board`, `spotlight`, `stream` | `board` | Calm static page with periodic rotation, single-item focus, or slow continuous drift |
-| `size` | `2` – `10` | `5` | Number of signals shown per page (`board` mode) |
-| `rotate` | `0` or seconds | `45` | Auto-advance interval in `board` mode (`0` = manual batch switching only) |
-| `theme` | `editorial`, `terminal` | `editorial` | Refined monochrome editorial vs. full-monospace hacker look |
-| `lang` | `original`, `zh`, `bilingual` | `original` | `zh` renders Chinese headline + summary; `bilingual` adds faint original title |
-| `images` | `1`, `0` | `1` | Show/hide muted editorial thumbnails for posts that carry real images |
-| `align` | `center`, `left`, `right` | `center` | Shift the column away from your macOS desktop icons |
-| `speed` | `0.5` – `2.0` | `1.0` | Physical drift velocity multiplier (`stream` mode) |
-| `seconds` | `>= 4` | `14` | Dwell time per item (`spotlight` mode) |
-| `status` | `1`, `0` | `1` | Show or hide the faint bottom-right status anchor |
-
-Example URLs:
-
-```text
-http://127.0.0.1:4173/?mode=board&size=5&rotate=60
-http://127.0.0.1:4173/?mode=board&rotate=0&align=left
-http://127.0.0.1:4173/?mode=spotlight&theme=editorial
-http://127.0.0.1:4173/?mode=stream&theme=terminal&status=0
-```
-
-**Keyboard shortcuts (in Browsing Mode or browser):** `→ / N` next batch · `←` previous batch · `X` dismiss current batch/item · `Space` pause/resume · `M` cycle mode · `L` cycle Chinese/bilingual/original · `I` toggle thumbnails · `T` toggle theme · `R` refresh now.
-
----
-
-## Built-in Sources & Custom Adapters
-
-Built-in default sources (all verified live, zero API key required):
-
-| Source ID | Type | What it captures |
-| --- | --- | --- |
-| `ainews-x` | `ainews-twitter` | Parses Latent Space `[AINews]` **AI Twitter Recap** into individual `x.com` signals |
-| `hn-ai` | `hackernews` | High-point AI/LLM/Agent stories from Hacker News (`x.com` links auto-tagged `X · HN`) |
-| `hf-papers` | `huggingface` | Community-upvoted daily AI papers trending across X and researchers |
-| `tldr-ai` | `rss` | Crisp daily AI digest headlines |
-| `simon-willison` | `rss` | High-signal practical AI & agent engineering notes |
-| `github-ai` | `github` | Fast-rising AI/Agent repositories from GitHub Trending (zero API rate limits) |
-
-### Customize Configuration
-
-Generate a personal config file at `~/.voidfeed/config.yaml`:
-
-```bash
-node dist/cli.js init
-```
-
-You can plug in any **RSS / Atom / self-hosted RSSHub X List** or any **third-party X / AI aggregator JSON API** without writing code—see [`voidfeed.example.yaml`](./voidfeed.example.yaml) for ready-to-use templates.
-
-### Optional Chinese One-Line Summary & Noise Filtering (LLM)
-
-In `~/.voidfeed/config.yaml`, enable `llm.enabled: true`, point `baseUrl` / `model` at any OpenAI-compatible endpoint (e.g., OpenAI, DeepSeek `https://api.deepseek.com/v1` + `deepseek-chat`, OpenRouter, or Ollama), and export the configured API key env var:
-
-```bash
-export VOIDFEED_LLM_API_KEY="sk-..."
-node dist/cli.js start
-```
-
-Set `display.lang: bilingual` (original headline + crisp Chinese one-line summary) or `zh` (Chinese headline + summary), or press `L` in the browser to switch live. Distilled summaries are cached locally in `~/.voidfeed/cache.json` so items are never re-processed twice.
-
----
-
-## CLI Commands
-
-```bash
-node dist/cli.js start     # Start HTTP server + background refresh scheduler
-node dist/cli.js fetch     # One-shot fetch across enabled sources and write cache
-node dist/cli.js doctor    # Check proxy, config, and live latency of every source
-node dist/cli.js init      # Create ~/.voidfeed/config.yaml from template
-```
-
-> **Proxy support:** `voidfeed` automatically honors standard `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` environment variables.
-
----
-
-## Run on Login (macOS LaunchAgent)
-
-Keep `voidfeed` silently running in the background whenever you log in:
-
-```bash
-chmod +x scripts/install-launchd.sh
-./scripts/install-launchd.sh
-```
-
-To uninstall:
-
-```bash
-./scripts/install-launchd.sh --uninstall
-```
-
----
-
-## Architecture
-
-```text
-[Pluggable Sources: AINews X / HN / HF Papers / GitHub / RSS / Custom JSON]
-                                   │
-                                   ▼
-      [Cross-Source Dedupe & Consensus Ranking + Optional LLM Pass]
-                                   │
-                                   ▼
-        [Atomic Local Cache (~/.voidfeed/cache.json) + HTTP + SSE]
-                                   │
-                    ┌──────────────┴──────────────┐
-                    ▼                             ▼
-      Plash Wallpaper (/)                Archive Search (/archive)
-  Pure #000000 CSS Drift / Spotlight     7-Day History & Source Telemetry
-```
-
----
-
-## License
-
-[MIT](./LICENSE) © 2026 xSCx
+[MIT](LICENSE) © 2026 xSCx
