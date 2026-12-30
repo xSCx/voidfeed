@@ -10,12 +10,14 @@ import { ReturnWindow, highlights } from './recap.js';
 import { isPersonal, storyKeys } from './identity.js';
 import { EventGrouper } from './events.js';
 import { headlineCandidates, rankHeadlines } from './headline.js';
-import { dedupeAndRank } from './dedupe.js';
-import { enrichSignalsWithLlm, screenPersonalPosts } from './enrich.js';
+import { dedupeAndRank, rankDistinct } from './dedupe.js';
+import { enrichSignalsWithLlm, hasEditorialCopy, screenPersonalPosts } from './enrich.js';
 import { isAcceptableImageUrl, resolveImagesForSignals } from './media.js';
 
 export class FeedEngine extends EventEmitter {
   private snapshot: FeedSnapshot;
+  // Screened overflow can fill a dismissal immediately, even between network polls.
+  private reserve: SignalItem[] = [];
   readonly history: History;
   private readonly returns = new ReturnWindow();
   private readonly dismissed = new Map<string, { at: number; keys: Set<string> }>();
@@ -45,10 +47,11 @@ export class FeedEngine extends EventEmitter {
       items: [],
       sources: [],
     };
-    for (const row of this.snapshot.items) {
+    for (const row of [...this.snapshot.items, ...this.reserve]) {
       if (config.sources.some(s=>s.id===row.sourceId && s.type==='x-timeline')) row.privateTimeline=true;
     }
-    this.linkDismissals();
+    if (this.reserve.length) this.snapshot.items = this.selectDesktop([...this.snapshot.items, ...this.reserve]);
+    else this.linkDismissals();
     if (this.snapshot.items.length) this.history.remember(this.snapshot.items);
   }
 
@@ -64,11 +67,29 @@ export class FeedEngine extends EventEmitter {
     return { ...window, ids:items.map(i=>i.id) };
   }
 
+  private selectDesktop(grouped: SignalItem[]) {
+    this.linkDismissals(grouped);
+    const read = grouped.filter(i => this.isDismissed(i.id));
+    const unread = grouped.filter(i => !this.isDismissed(i.id));
+    const freshSince = Date.now() - 6 * 3600_000;
+    const visible = rankDistinct(unread, { ...this.config.refresh, sources:this.config.sources,
+      interests:this.history.preferences, explore:true,
+      priority: i => Number(Date.parse(i.publishedAt) >= freshSince) });
+    const selected = new Set(visible);
+    this.reserve = unread.filter(i => !selected.has(i));
+    // Keep the archive and restore controls available outside the visible quotas.
+    return [...visible, ...read];
+  }
+
+  private updateSelection(reason: string) {
+    const items = this.selectDesktop([...this.snapshot.items, ...this.reserve]);
+    this.snapshot = { ...this.snapshot, items, version:this.snapshot.version + 1 };
+    this.saveCache(this.snapshot);
+    this.emit('update', this.snapshot, reason);
+  }
+
   rerank() {
-    const items = dedupeAndRank(this.snapshot.items, {...this.config.refresh, sources:this.config.sources,
-      interests:this.history.preferences, explore:true});
-    this.snapshot={...this.snapshot, items, version:this.snapshot.version+1};
-    this.emit('update',this.snapshot,'preferences');
+    this.updateSelection('preferences');
   }
 
   getSnapshot(): FeedSnapshot {
@@ -93,9 +114,9 @@ export class FeedEngine extends EventEmitter {
 
   // A later official report can replace the dismissed community submission.
   // Keep the whole group restorable through either ID, even after a restart.
-  private linkDismissals(): void {
+  private linkDismissals(items = this.snapshot.items): void {
     let changed = false;
-    for (const item of this.snapshot.items) {
+    for (const item of items) {
       const keys = storyKeys(item);
       const matches = new Set(keys.map(key => this.dismissed.get(key)).filter(entry => !!entry));
       if (!matches.size) continue;
@@ -128,8 +149,7 @@ export class FeedEngine extends EventEmitter {
     }
     if (changed > 0) {
       this.saveDismissed();
-      this.snapshot = { ...this.snapshot, version: this.snapshot.version + 1 };
-      this.emit('update', this.snapshot, 'dismiss');
+      this.updateSelection('dismiss');
     }
     return changed;
   }
@@ -142,8 +162,7 @@ export class FeedEngine extends EventEmitter {
     }
     if (groups.size) {
       this.saveDismissed();
-      this.snapshot = { ...this.snapshot, version: this.snapshot.version + 1 };
-      this.emit('update', this.snapshot, 'restore');
+      this.updateSelection('restore');
     }
     return groups.size;
   }
@@ -218,7 +237,9 @@ export class FeedEngine extends EventEmitter {
       const raw = fs.readFileSync(this.config.refresh.cacheFile, 'utf-8');
       const parsed = JSON.parse(raw) as FeedSnapshot;
       if (Array.isArray(parsed.items)) {
-        return parsed;
+        const { reserve, ...snapshot } = parsed as FeedSnapshot & { reserve?: SignalItem[] };
+        if (Array.isArray(reserve)) this.reserve = reserve;
+        return snapshot;
       }
       return undefined;
     } catch {
@@ -231,7 +252,7 @@ export class FeedEngine extends EventEmitter {
       const dir = path.dirname(this.config.refresh.cacheFile);
       fs.mkdirSync(dir, { recursive: true });
       const tmpPath = `${this.config.refresh.cacheFile}.tmp`;
-      fs.writeFileSync(tmpPath, JSON.stringify(snapshot, null, 2), 'utf-8');
+      fs.writeFileSync(tmpPath, JSON.stringify({ ...snapshot, reserve: this.reserve }, null, 2), 'utf-8');
       fs.renameSync(tmpPath, this.config.refresh.cacheFile);
     } catch (err) {
       console.error('[voidfeed] failed to persist cache:', err instanceof Error ? err.message : err);
@@ -243,13 +264,16 @@ export class FeedEngine extends EventEmitter {
   // that arrived while public sources were being fetched.
   private withExtension(items: SignalItem[], sources: SourceStatus[], incoming: SignalItem[] = []) {
     const source = extensionSource(this.config);
-    if (!source) return { items, sources };
-    const cached = this.snapshot.items.filter(it => it.fromExtension && it.sourceId === source.id &&
+    if (!source) return { items:this.selectDesktop(items), sources };
+    const cached = [...this.snapshot.items, ...this.reserve].filter(it => it.fromExtension && it.sourceId === source.id &&
       (!this.config.llm.enabled || it.summaryZh));
     const personal = dedupeAndRank([...incoming, ...cached], {
       maxItems: source.limit ?? 16, retentionHours: this.config.refresh.retentionHours,
     });
-    const ranked = dedupeAndRank([...personal, ...items], { ...this.config.refresh, sources: this.config.sources, interests:this.history.preferences, explore:true });
+    const ranked = this.selectDesktop(dedupeAndRank([...personal, ...items], {
+      ...this.config.refresh, maxItems:personal.length+items.length,
+      sources:this.config.sources.map(s=>({...s,poolLimit:undefined})),
+    }));
     const previous = this.snapshot.sources.find(s => s.id === source.id);
     const status: SourceStatus = {
       id: source.id, type: source.type, label: source.label, durationMs: 0,
@@ -261,13 +285,13 @@ export class FeedEngine extends EventEmitter {
 
   mergeExtension(incoming: SignalItem[]): number {
     if (!incoming.length) return 0;
+    const previousReserve = this.reserve;
     const { items, sources } = this.withExtension(
-      this.snapshot.items.filter(it => !it.fromExtension), this.snapshot.sources, incoming
+      [...this.snapshot.items, ...this.reserve].filter(it => !it.fromExtension), this.snapshot.sources, incoming
     );
     const accepted = incoming.filter(it => items.some(row => row.id === it.id)).length;
-    if (!accepted) return 0;
+    if (!accepted) { this.reserve = previousReserve; return 0; }
     this.snapshot = { ...this.snapshot, version: this.snapshot.version + 1, updatedAt: new Date().toISOString(), items, sources };
-    this.linkDismissals();
     this.saveCache(this.snapshot);
     this.emit('update', this.snapshot, 'x-extension');
     return accepted;
@@ -336,7 +360,7 @@ export class FeedEngine extends EventEmitter {
       // Merge fresh signals with existing cache so transient source failures never blank the desktop
       const ranking = { ...this.config.refresh, sources: this.config.sources, interests:this.history.preferences, explore:true };
       const active = new Set(configured.map(s => s.id));
-      const cached = this.snapshot.items.filter(it => !it.fromExtension && active.has(it.sourceId));
+      const cached = [...this.snapshot.items, ...this.reserve].filter(it => !it.fromExtension && active.has(it.sourceId));
       for (const [id, until] of this.rejected) if (until <= Date.now()) this.rejected.delete(id);
       const combined = [...freshlyFetched, ...cached].filter(it => !this.rejected.has(it.id));
       // Reuse prior decisions for items that fell off the desktop. Keep a buffer
@@ -345,15 +369,27 @@ export class FeedEngine extends EventEmitter {
         const prior = this.history.get(item.id);
         return prior && prior.editorRevision===3 ? [prior] : [];
       });
+      // Incremental results cannot be fetched again once the API cursor advances.
+      const watches = new Set(configured.filter(s => s.type === 'x-watch').map(s => s.id));
+      const incoming = new Set(freshlyFetched.filter(i=>watches.has(i.sourceId)).map(i=>i.id));
+      const watched = (i: SignalItem) => incoming.has(i.id) || !!i.relatedIds?.some(id=>incoming.has(id));
+      const freshSince = Date.now() - 6 * 3600_000;
+      const priority = (i: SignalItem) => watched(i) ? 3 : watches.has(i.sourceId) ? 2 :
+        Number(Date.parse(i.publishedAt) >= freshSince);
       const pool = { ...ranking, maxItems:ranking.maxItems+12,
         sources:ranking.sources.map(s=>({...s,poolLimit:undefined})) };
       const copies = this.history.copies(combined).filter(i=>active.has(i.sourceId));
-      let ranked = dedupeAndRank([...combined,...past,...copies], pool);
+      const inputs = [...combined,...past,...copies];
+      const distinct = dedupeAndRank(inputs, {...pool, maxItems:inputs.length});
+      this.linkDismissals(distinct);
+      const read = distinct.filter(i=>this.isDismissed(i.id)).slice(0,ranking.maxItems);
+      let ranked = rankDistinct(distinct.filter(i=>!this.isDismissed(i.id)), {...pool,priority});
+      if (incoming.size) ranked.sort((a,b)=>Number(watched(b))-Number(watched(a)));
+      ranked.push(...read);
       if (this.config.llm.enabled) {
         let budget = Math.max(1,this.config.llm.maxPerRefresh);
-        ranked = ranked.filter(i=>isPersonal(i) || (i.editorRevision===3 && i.summaryZh) || budget-- > 0 || i.summaryZh);
+        ranked = ranked.filter(i=>isPersonal(i) || (i.editorRevision===3 && hasEditorialCopy(i)) || budget-- > 0 || hasEditorialCopy(i));
       }
-      const watches = new Set(configured.filter(s => s.type === 'x-watch').map(s => s.id));
       const [enriched, mediaResolved] = await Promise.all([
         enrichSignalsWithLlm(ranked, this.config.llm),
         this.config.display.showImages
@@ -378,8 +414,6 @@ export class FeedEngine extends EventEmitter {
       const grouped = await this.events.merge(candidatesWithHistory, this.config.llm);
       // Historical comparisons may supply aliases, never republish an unrelated article.
       const live = grouped.filter(i=>liveIds.has(i.id) || i.relatedIds?.some(id=>liveIds.has(id)));
-      ranking.interests = this.history.preferences;
-      ranked = dedupeAndRank(live, ranking);
       this.history.remember(live);
 
       if (enriched.enrichedCount > 0) {
@@ -398,11 +432,14 @@ export class FeedEngine extends EventEmitter {
         headlines: previous,
         version: this.snapshot.version + 1,
         updatedAt: new Date().toISOString(),
-        ...this.withExtension(ranked, statuses),
+        ...this.withExtension(live, statuses),
       };
 
       this.snapshot = nextSnapshot;
-      this.linkDismissals();
+      if (incoming.size) {
+        const count = (items:SignalItem[]) => items.filter(watched).length;
+        console.log(`[voidfeed] X watch ${nextSnapshot.updatedAt}: candidates=${incoming.size} beforeFilter=${count(ranked)} kept=${count(screened)} grouped=${count(live)} visible=${count(this.getVisibleItems())}`);
+      }
       this.saveCache(nextSnapshot);
       this.emit('update', nextSnapshot, reason);
       const candidates = headlineCandidates(this.getVisibleItems(), this.config.sources);

@@ -17,6 +17,7 @@ try {
     for (const key of ['breaking','items']) json[key] = json[key].filter(item=>!dismissed.includes(item.id));
     json.reader = { ai:true, ask:'ghostty-agy' };
     json.usageEnabled = true;
+    json.musicEnabled = false;
     json.display.showUsage = true;
     await route.fulfill({response,json});
   });
@@ -162,5 +163,26 @@ try {
   assert.equal(dismissed[3],pinned);
   assert(!(await ids()).includes(pinned));
   console.log('PASS repeated board refill and pinned dismissal');
+  const postText = 'A test <b>post</b>\n\n' + 'Long text '.repeat(50) + 'https://example.org/story';
+  const translationZh = '这是一条测试帖。'.repeat(50);
+  await page.route('**/api/feed*', async route => {
+    const json = await (await route.fetch()).json();
+    json.breaking = [];
+    json.items = [{...json.items[0], id:'post', sourceId:'x-watch', postText, translationZh}];
+    json.reader = {ai:false, ask:'copy'};
+    json.musicEnabled = false;
+    await route.fulfill({json});
+  });
+  const before = calls;
+  for (const path of ['/?live=0&rotate=0', '/archive']) {
+    await page.goto(base + path, {waitUntil:'domcontentloaded'});
+    await page.locator('[data-brief=post]').first().click();
+    assert.equal(await page.locator('.post-original').textContent(), postText);
+    assert.equal(await page.locator('.post-original a').getAttribute('href'), 'https://example.org/story');
+    assert.equal(await page.locator('.post-original b').count(), 0);
+    assert.equal(await page.locator('.post-translation').textContent(), translationZh);
+    assert.equal(calls, before);
+  }
+  console.log('PASS full post and translation on board and archive without regenerating a brief');
   assert.deepEqual(errors,[]);
 } finally { await browser.close(); }

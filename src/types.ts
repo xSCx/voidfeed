@@ -36,6 +36,9 @@ export interface SignalItem {
   title: string;
   summary?: string;
   editorRevision?: number;
+  /** Verbatim public X watch post, independent of the short ranking title. */
+  postText?: string;
+  translationZh?: string;
   titleZh?: string;
   summaryZh?: string;
   author?: string;
@@ -88,6 +91,7 @@ export interface SourceConfig {
   releaseProduct?: string;
   handles?: string[];
   aiOnlyHandles?: string[];
+  verbatimHandles?: string[];
   accountsPerRefresh?: number;
   onlyWhenActive?: boolean;
   dailyReads?: number;
@@ -185,9 +189,10 @@ export interface VoidfeedConfig {
   };
   display: DisplayConfig;
   llm: LlmConfig;
+  music: { enabled: boolean; port: number; tokenFile: string };
   usage: UsageConfig;
   x: XConfig;
-  xWatch?: Pick<SourceConfig, 'enabled' | 'handles' | 'aiOnlyHandles' | 'accountsPerRefresh' | 'onlyWhenActive' | 'dailyReads' | 'totalReads'>;
+  xWatch?: Pick<SourceConfig, 'enabled' | 'handles' | 'aiOnlyHandles' | 'verbatimHandles' | 'accountsPerRefresh' | 'onlyWhenActive' | 'dailyReads' | 'totalReads'>;
   sources: SourceConfig[];
 }
 

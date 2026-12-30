@@ -90,7 +90,7 @@ export class AiNewsTwitterAdapter implements SourceAdapter {
 
   async fetch(config: SourceConfig): Promise<SignalItem[]> {
     const feedUrl = config.url ?? 'https://www.latent.space/feed';
-    const limit = config.limit ?? 16;
+    const limit = config.limit ?? 100;
     const weight = config.weight ?? 1.25;
     const xml = await fetchText(feedUrl);
     const entries = parseFeedXml(xml);

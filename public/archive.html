@@ -419,7 +419,7 @@
             if (activeSource !== 'all' && item.sourceLabel !== activeSource) return false;
             if (!query || historyMode) return true;
             const hay = `${item.title} ${item.summary || ''} ${item.summaryZh || ''} ${item.titleZh || ''} ${(item.alsoOn || []).join(' ')} ${item.author || ''} ${item.sourceLabel} ${(item.tags || []).join(' ')}`.toLowerCase();
-            return hay.includes(query);
+            return hay.includes(query) || item.postText?.toLowerCase().includes(query) || item.translationZh?.toLowerCase().includes(query);
           });
 
           if (!filtered.length) {
@@ -437,13 +437,16 @@
               const discuss = item.discussionUrl && item.discussionUrl !== item.url
                 ? `<a href="${esc(item.discussionUrl)}" target="_blank" rel="noopener noreferrer">相关链接 ↗</a>`
                 : '';
-              const primaryTitle = item.titleZh || item.title;
-              const zhSummary = item.sourceId === 'x-watch' && !item.summary && item.title.length <= 70 ? '' : item.summaryZh
+              const post = window.voidfeedPost(item);
+              const primaryTitle = post ? post.primary : item.titleZh || item.title;
+              const zhSummary = post
+                ? (post.secondary ? `<p class="signal-sub post-zh">${esc(post.secondary)}</p>` : '')
+                : item.sourceId === 'x-watch' && !item.summary && item.title.length <= 70 ? '' : item.summaryZh
                 ? `<p class="signal-sub is-zh-summary">${esc(item.summaryZh)}</p>`
                 : item.summary
                   ? `<p class="signal-sub">${esc(item.summary)}</p>`
                   : '';
-              const origTitle = item.titleZh
+              const origTitle = !post && item.titleZh
                 ? `<p class="signal-sub is-original-sub">${esc(item.title)}</p>`
                 : '';
               const thumb = item.imageUrl
@@ -463,7 +466,7 @@
                       <span class="signal-sep">·</span>
                       <span>${item.sourceId === 'github-ai' ? '首次收录 ' : ''}${esc(relTime(item.publishedAt))}</span>
                     </div>
-                    <button type="button" class="signal-title brief-trigger" aria-expanded="false" data-brief="${esc(item.id)}" title="展开中文简报">${esc(primaryTitle)}</button>
+                    <button type="button" class="signal-title brief-trigger${post ? ' post-preview' : ''}" aria-expanded="false" data-brief="${esc(item.id)}" title="${post ? '展开推文' : '展开中文简报'}">${esc(primaryTitle)}</button>
                     ${zhSummary}
                     ${origTitle}
                     <div class="archive-item-actions">

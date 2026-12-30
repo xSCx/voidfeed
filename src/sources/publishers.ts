@@ -56,6 +56,6 @@ export const PUBLISHERS: SourceConfig[] = [
   feed('armin', 'ARMIN', 'https://lucumr.pocoo.org/feed.atom', 2, 1.15, { keywords: ai }),
   feed('raschka', 'RASCHKA', 'https://magazine.sebastianraschka.com/feed', 2, 1.17),
   feed('interconnects', 'INTERCONNECTS', 'https://www.interconnects.ai/feed', 2, 1.18),
-  feed('qbit', '量子位', 'https://www.qbitai.com/feed', 5, 1.02, { poolLimit: 3 }),
-  feed('techcrunch-ai', 'TC AI', 'https://techcrunch.com/category/artificial-intelligence/feed/', 5, 1.03, { poolLimit: 3, keywords: [...ai, 'Anthropic', 'ChatGPT', 'Gemini', 'OpenAI', 'Claude', 'inference', 'chip'] }),
+  feed('qbit', '量子位', 'https://www.qbitai.com/feed', 5, 1.02),
+  feed('techcrunch-ai', 'TC AI', 'https://techcrunch.com/category/artificial-intelligence/feed/', 5, 1.03, { keywords: [...ai, 'Anthropic', 'ChatGPT', 'Gemini', 'OpenAI', 'Claude', 'inference', 'chip'] }),
 ];

@@ -32,6 +32,7 @@ test('fresh install and sample have no AI, personal timeline, paid watch or log 
     assert(!config.llm.enabled && !config.x.enabled && !config.usage.enabled && !config.display.showUsage);
     assert(!config.sources.some(s=>s.type==='x-watch' && s.enabled));
     assert.equal(config.ask,'copy');
+    assert.equal(config.music.enabled,false);
   }
 });
 
@@ -139,4 +140,21 @@ test('copy mode never launches a model and inline asks use only the selected end
   Object.assign(config.llm,{enabled:true,apiKeyEnv:'VOIDFEED_TEST_KEY',baseUrl});
   assert.deepEqual(await (await ask()).json(),{ok:true,answer:'ok'});
   assert.equal(calls,1);
+});
+
+test('music opts in independently of usage and accepts only an explicit boolean and local port', t => {
+  const home = temp(t);
+  const file = path.join(home,'.voidfeed/config.yaml');
+  assert.equal(configTool(home,'--music','--write').status,0);
+  const {config} = loadConfig(file);
+  assert(config.music.enabled && config.display.showUsage && !config.usage.enabled);
+  assert.equal(config.music.port,26538);
+  fs.writeFileSync(file,'music: {enabled: true, port: 18000, tokenFile: ~/path/bridge-token}');
+  assert.deepEqual(loadConfig(file).config.music, {
+    enabled:true, port:18000, tokenFile:path.join(os.homedir(),'path/bridge-token'),
+  });
+  for (const option of ['enabled: "false"', 'port: 0', 'port: 65536', 'port: "1234"', 'tokenFile: ""']) {
+    fs.writeFileSync(file,'music: {' + option + '}');
+    assert.throws(()=>loadConfig(file), /Invalid music/);
+  }
 });

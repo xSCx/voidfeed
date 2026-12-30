@@ -17,6 +17,7 @@ export function enableDesktopClicks() {
       ]);
     };
     const include = selector => document.querySelectorAll(selector).forEach(el => add(el.getBoundingClientRect()));
+    include('.rail-switch button, .music-buttons button, #musicSeek');
     include('.usage-refresh, .x-rail-action, .usage-zone .quota-bar, .provider-head');
     if (document.body.classList.contains('reading-brief')) {
       include('.brief-panel');
@@ -39,11 +40,13 @@ export function enableDesktopClicks() {
     pending = true;
     queueMicrotask(report);
   };
-  new MutationObserver(schedule).observe(document.body, {
+  new MutationObserver(records => {
+    if (records.some(record => !record.target.closest?.('#musicPanel'))) schedule();
+  }).observe(document.body, {
     childList: true, subtree: true, attributes: true, attributeFilter: ['class','hidden'],
   });
   const resize = new ResizeObserver(schedule);
-  for (const el of document.querySelectorAll('.main-column, .usage-zone, .ambient-hud, #boardList')) resize.observe(el);
+  for (const el of document.querySelectorAll('.main-column, .usage-zone, .ambient-hud, #boardList, .music-player')) resize.observe(el);
   addEventListener('resize', schedule);
   document.addEventListener('scroll', schedule, true);
   document.addEventListener('transitionend', schedule);

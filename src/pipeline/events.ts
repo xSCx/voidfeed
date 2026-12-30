@@ -62,7 +62,7 @@ export class EventGrouper {
 
   async merge(items: SignalItem[], llm: LlmConfig) {
     if (items.length < 2 || !llm.enabled || !llm.filterNoise) return items;
-    const batch = items.filter(it => !isPersonal(it)).slice(0, 100).sort((a,b)=>a.id.localeCompare(b.id));
+    const batch = items.filter(it => !isPersonal(it) && !it.postText).slice(0, 100).sort((a,b)=>a.id.localeCompare(b.id));
     if (batch.length < 2) return items;
     const payload = JSON.stringify(batch.map((it,index)=>[index, it.sourceLabel, it.publishedAt.slice(0,10),
       it.title, it.titleZh, (it.summaryZh || (it.sourceId==='hn-ai' ? '' : it.summary))?.slice(0,155)]));

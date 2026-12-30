@@ -14,9 +14,11 @@ import { fetchBinary } from '../utils/http.js';
 import { defaultXSessionManager, type XSessionManager } from '../x/session.js';
 import { extensionSource, EXTENSION_ID, isExtensionRequest, parseExtensionPosts, screeningMode } from '../x/extension.js';
 import { ExtensionInbox } from '../x/inbox.js';
+import { createMusicPlayer, isMusicCommand } from './music.js';
 import { openGhostty } from './ghostty.js';
 
 export interface ServerServices {
+  music?: ReturnType<typeof createMusicPlayer>;
   openGhostty?: typeof openGhostty;
   usageService?: UsageService;
   xSession?: XSessionManager;
@@ -34,6 +36,13 @@ const MIME_TYPES: Record<string, string> = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
 };
+
+function isLocalRequest(req: http.IncomingMessage): boolean {
+  const { remoteAddress, localPort } = req.socket;
+  const port = localPort === 80 ? '' : ':' + localPort;
+  return ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remoteAddress ?? '') &&
+    ['127.0.0.1', 'localhost', '[::1]'].some(host => req.headers.host === host + port);
+}
 
 function sendJson(res: http.ServerResponse, status: number, data: unknown): void {
   const body = JSON.stringify(data);
@@ -91,6 +100,7 @@ export function createVoidfeedServer(
   config: VoidfeedConfig,
   services: ServerServices = {}
 ): http.Server {
+  const music = config.music.enabled ? services.music ?? createMusicPlayer(config.music) : undefined;
   const briefs = new BriefService(config);
   const sseClients = new Set<http.ServerResponse>();
   const imageCache = new Map<string, { buffer: Buffer; contentType: string }>();
@@ -209,7 +219,7 @@ export function createVoidfeedServer(
 
     if (pathname === '/api/history') {
       const q = (reqUrl.searchParams.get('q') ?? '').toLowerCase().trim();
-      const rows = engine.history.all().filter(i=>!q || [i.title,i.titleZh,i.summary,i.summaryZh,i.sourceLabel,
+      const rows = engine.history.all().filter(i=>!q || [i.title,i.titleZh,i.summary,i.summaryZh,i.postText,i.translationZh,i.sourceLabel,
         ...(i.alsoOn ?? []),...i.tags,...(i.reports ?? []).map(r=>r.title)].join(' ').toLowerCase().includes(q));
       const offset = Math.max(0,Number(reqUrl.searchParams.get('offset')) || 0);
       sendJson(res,200,{total:rows.length,items:rows.slice(offset,offset+100).map(i=>({...i,dismissed:engine.isDismissed(i.id)}))});
@@ -237,12 +247,30 @@ export function createVoidfeedServer(
       return;
     }
 
+    if (pathname === '/api/music') {
+      if (!music) return sendJson(res, 404, { ok: false });
+      const write = req.method === 'POST';
+      if (!isLocalRequest(req) || req.headers['x-voidfeed-music'] !== '1' ||
+          (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host) ||
+          (write && (!req.headers.origin || !/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')))) {
+        sendJson(res, 403, { ok: false });
+      } else if (req.method === 'GET') {
+        void music.current().then(song => sendJson(res, 200, { song }),
+          () => sendJson(res, 503, { ok: false }));
+      } else if (write) {
+        void readJsonBody(req).then(async body => {
+          if (!isMusicCommand(body)) return sendJson(res, 400, { ok: false });
+          const ok = await music.control(body);
+          sendJson(res, ok ? 200 : 409, { ok });
+        }, () => sendJson(res, 400, { ok: false })).catch(() => sendJson(res, 503, { ok: false }));
+      } else {
+        sendJson(res, 405, { ok: false });
+      }
+      return;
+    }
+
     if (pathname === '/api/ask') {
-      const { remoteAddress, localPort } = req.socket;
-      const port = localPort === 80 ? '' : ':' + localPort;
-      if (req.method !== 'POST' || req.headers['x-voidfeed-ask'] !== '1' ||
-          !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remoteAddress ?? '') ||
-          !['127.0.0.1', 'localhost', '[::1]'].some(host => req.headers.host === host + port) ||
+      if (!isLocalRequest(req) || req.method !== 'POST' || req.headers['x-voidfeed-ask'] !== '1' ||
           req.headers.origin !== 'http://' + req.headers.host ||
           !/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) {
         sendJson(res, 403, { ok: false });
@@ -418,12 +446,14 @@ export function createVoidfeedServer(
           summary?: string;
           titleZh?: string;
           summaryZh?: string;
+          postText?: string;
+          translationZh?: string;
           author?: string;
           sourceLabel: string;
           tags: string[];
         }) => {
           const hay = `${it.title} ${it.summary ?? ''} ${it.titleZh ?? ''} ${it.summaryZh ?? ''} ${it.author ?? ''} ${it.sourceLabel} ${it.tags.join(' ')}`.toLowerCase();
-          return hay.includes(query);
+          return hay.includes(query) || !!it.postText?.toLowerCase().includes(query) || !!it.translationZh?.toLowerCase().includes(query);
         };
         items = items.filter(matchQ);
         breakingOut = breakingOut.filter(matchQ);
@@ -438,6 +468,7 @@ export function createVoidfeedServer(
         refreshing: engine.isRefreshing(),
         display: config.display,
         usageEnabled: config.usage.enabled,
+        musicEnabled: !!music,
         reader: { ai: config.llm.enabled, ask: config.ask === 'inline' && !config.llm.enabled ? 'copy' : config.ask },
         totalCount: snap.items.length,
         dismissedCount: engine.getDismissedCount(),

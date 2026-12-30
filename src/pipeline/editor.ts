@@ -14,7 +14,7 @@ export const defaults: Preferences = { coding:95, agents:90, models:95, openSour
 export const categories = ['news', 'project', 'paper', 'essay'] as const;
 
 export function topicsOf(item: SignalItem) {
-  const text = [item.title, item.titleZh, item.summaryZh, item.tags.join(' ')].join(' ');
+  const text = [item.postText || item.title, item.titleZh, item.translationZh || item.summaryZh, item.tags.join(' ')].join(' ');
   return topics.filter(k => topicRules[k].test(text) || (k === 'openSource' && item.sourceId === 'github-ai') ||
     (k === 'research' && item.sourceId === 'hf-papers'));
 }

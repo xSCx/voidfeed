@@ -179,3 +179,110 @@ test('explicit publisher citation joins translations but never collapses a later
   assert.equal(dedupeAndRank([launch,{...report,title:'谷歌发布新手机'}],options).length,2);
   assert.deepEqual(citations('<aside>'+html+'</aside>'),[]);
 });
+
+test('read stories free source and global slots immediately, including on restart, restore and refresh',async t=>{
+  const cfg=fixture(t);
+  cfg.llm.enabled=false;
+  cfg.refresh.maxItems=2;
+  cfg.sources=[{id:'ainews-x',type:'rss',label:'A',poolLimit:2}];
+  const posts=['alpha','beta','gamma','delta','epsilon'].map((id,i)=>row(id,id,{
+    sourceId:'ainews-x',value:90-i*10,publishedAt:iso(i===0 ? 18 : 1),
+  }));
+  const fetch=t.mock.method(getSourceAdapter('rss'),'fetch',async()=>posts);
+  let engine=new FeedEngine(cfg);
+  const ids=()=>engine.getVisibleItems().map(i=>i.id);
+  await engine.refresh();
+  assert.deepEqual(ids(), ['beta','gamma']);
+  engine.dismiss(['beta','gamma']);
+  assert.deepEqual(ids(), ['delta','epsilon']);
+  assert.equal(engine.getDismissedCount(),2);
+  engine=new FeedEngine(cfg);
+  engine.dismiss(['delta']);
+  assert.deepEqual(ids(), ['epsilon','alpha']);
+  engine.restore(['beta']);
+  assert.deepEqual(ids(), ['beta','epsilon']);
+  assert.equal(fetch.mock.callCount(),1);
+  engine.rerank();
+  await engine.refresh();
+  assert.deepEqual(ids(), ['beta','epsilon']);
+  assert.equal(engine.getDismissedCount(),2);
+  engine.restore();
+  assert.deepEqual(ids(), ['beta','gamma']);
+});
+
+test('a paid incremental post survives a crowded pre-screening pool and an empty next poll', async t=>{
+  const cfg=fixture(t);
+  cfg.llm.enabled=false;
+  cfg.refresh.maxItems=2;
+  cfg.sources=[{id:'blog',type:'rss',label:'Blog',poolLimit:1},{id:'x-watch',type:'x-watch',label:'X',enabled:true}];
+  const posts=Array.from({length:20},(_,i)=>row('a'+i,'article'+i,{sourceId:'blog',value:98}));
+  const update=row('x-watch','new post',{value:1});
+  t.mock.method(getSourceAdapter('rss'),'fetch',async()=>posts);
+  let first=true;
+  t.mock.method(getSourceAdapter('x-watch'),'fetch',async()=>first?[update]:[]);
+  const engine=new FeedEngine(cfg);
+  await engine.refresh('scheduled');
+  assert(engine.history.get('x-watch'));
+  first=false;
+  await engine.refresh('scheduled');
+  assert(engine.history.get('x-watch'));
+  assert(engine.getVisibleItems().some(i=>i.id==='x-watch'));
+});
+
+test('original watch posts get complete translations in a separate batch, newer authors still get summaries', async t => {
+  const cfg = fixture(t);
+  const llm = { ...cfg.llm, enabled: true, provider: 'agy' as const,
+    agyPath: path.join(path.dirname(cfg.refresh.cacheFile), 'fake-agy') };
+  const original = 'I tested this.\n\n' + 'More context! '.repeat(40) + 'https://t.co/example #AI';
+  const translation = '我测试了这个。\n\n' + '补充说明！'.repeat(60) + 'https://t.co/example #AI';
+  fs.writeFileSync(llm.agyPath, `#!/usr/bin/env node
+    const prompt = JSON.parse(require('fs').readFileSync(0,'utf8')).message.content;
+    const rows = JSON.parse(prompt.split('\\n').at(-1));
+    const results = rows.map(({ id, text }) => {
+      if (id === 'post' && prompt.includes('translationZh') && text === ${JSON.stringify(original)}) {
+        return { id, keep:true, translationZh:${JSON.stringify(translation)}, titleZh:'ignore this' };
+      }
+      if (id === 'news' && !prompt.includes('translationZh') && !text) {
+        return { id, keep:true, titleZh:'新闻标题', summaryZh:'新闻摘要' };
+      }
+      return { id, keep:true, summaryZh:'not a translation' };
+    });
+    console.log(JSON.stringify({event:'result', result:{status:'SUCCESS',response:JSON.stringify({results})}}));
+  `, { mode: 0o700 });
+  const input = [row('post','I tested this.',{sourceId:'x-watch',postText:original}),
+    row('news','Another update',{sourceId:'x-watch'}),
+    row('missing','Still waiting',{sourceId:'x-watch',postText:'Missing translation'})];
+  const { enrichSignalsWithLlm } = await import('../src/pipeline/enrich.js');
+  const {items, enrichedCount} = await enrichSignalsWithLlm(input,llm);
+  assert.equal(enrichedCount,2);
+  assert.equal(items[0].postText,original);
+  assert.equal(items[0].translationZh,translation);
+  assert.equal(items[0].titleZh,undefined);
+  assert.equal(items[1].summaryZh,'新闻摘要');
+  assert.equal(items[1].translationZh,undefined);
+  assert.equal(items[2].translationZh,undefined);
+  assert.equal(items[2].editorRevision,undefined);
+  const cached = dedupeAndRank([input[0],items[0]],options);
+  assert.equal(cached[0].translationZh,translation);
+  assert.equal((await enrichSignalsWithLlm(cached,llm)).skippedReason,'already enriched');
+  const other=row('other',input[0].title,{sourceId:'x-watch',postText:original+'!'});
+  assert.equal(dedupeAndRank([other,items[0]],options).length,2);
+  const grouped=await new EventGrouper(async ()=>'{"groups":[[0,1]]}').merge([other,items[0]],llm);
+  assert.equal(grouped.length,2);
+});
+
+test('default desktop admits 100 unread from one source, refills one from reserve and survives restart',t=>{
+  const cfg=fixture(t);
+  assert.equal(cfg.refresh.maxItems,100);
+  const items=Array.from({length:101},(_,n)=>row('id'+n,'story '+n,{sourceId:'ainews-x'}));
+  fs.writeFileSync(cfg.refresh.cacheFile,JSON.stringify({items:items.slice(0,4),reserve:items.slice(4),sources:[],version:1}));
+  const engine=new FeedEngine(cfg);
+  const before=engine.getVisibleItems().map(i=>i.id);
+  assert.equal(before.length,100);
+  engine.dismiss([before[0]]);
+  const after=engine.getVisibleItems().map(i=>i.id);
+  assert.equal(after.length,100);
+  assert(!after.includes(before[0]));
+  assert.equal(after.filter(id=>!before.includes(id)).length,1);
+  assert.deepEqual(new FeedEngine(cfg).getVisibleItems().map(i=>i.id),after);
+});

@@ -7,7 +7,7 @@ server:
 
 refresh:
   intervalMinutes: 15
-  maxItems: 48
+  maxItems: 100
   retentionHours: 168
   cacheFile: ~/.voidfeed/cache.json
 
@@ -62,6 +62,12 @@ display:
 # copy | inline (uses llm) | ghostty-agy (opens an interactive terminal)
 ask: copy
 
+# Optional local Pear Desktop bridge for playback and synced lyrics.
+music:
+  enabled: false
+  port: 26538
+  tokenFile: ~/youtube-music-bridge/.auth-token
+
 # Opt in separately to each local log directory. Never commit your personal config.
 usage:
   enabled: false
@@ -109,6 +115,8 @@ xWatch:
   accountsPerRefresh: 2
   # Subset of handles to query with an AI topic filter
   aiOnlyHandles: []
+  # Up to 50 handles in total. For this subset keep full text and translate when AI is on.
+  verbatimHandles: []
   dailyReads: 30
   totalReads: 2000
 
@@ -125,18 +133,16 @@ sources:
 
   # Curated daily AI Twitter Recap extracted into individual X-linked signals
   - id: ainews-x
-    poolLimit: 4
     maxAgeHours: 72
     type: ainews-twitter
     label: "X · AINEWS"
     enabled: true
     weight: 1.25
-    limit: 16
+    limit: 100
     url: https://www.latent.space/feed
 
   # High-signal Hacker News AI stories (links to x.com are tagged as X · HN)
   - id: hn-ai
-    poolLimit: 6
     type: hackernews
     label: HN
     enabled: true
@@ -165,7 +171,6 @@ sources:
 
   # Trending papers upvoted by the AI community & researchers on X
   - id: hf-papers
-    poolLimit: 5
     type: huggingface
     label: "HF PAPER"
     enabled: true
@@ -175,7 +180,6 @@ sources:
 
   # Fast daily AI digest headlines
   - id: tldr-ai
-    poolLimit: 3
     maxAgeHours: 72
     type: rss
     label: "TLDR AI"
@@ -186,7 +190,6 @@ sources:
 
   # High-signal practical AI engineering notes
   - id: simon-willison
-    poolLimit: 4
     type: rss
     label: SIMON
     enabled: true
@@ -197,7 +200,6 @@ sources:
 
   # Fast-rising AI/Agent repositories from GitHub Trending (zero API rate limits)
   - id: github-ai
-    poolLimit: 5
     type: github
     label: GITHUB
     enabled: true
@@ -374,14 +376,12 @@ sources:
     url: https://www.qbitai.com/feed
     limit: 5
     weight: 1.02
-    poolLimit: 3
   - id: techcrunch-ai
     type: rss
     label: TC AI
     url: https://techcrunch.com/category/artificial-intelligence/feed/
     limit: 5
     weight: 1.03
-    poolLimit: 3
     keywords:
       - AI
       - LLM

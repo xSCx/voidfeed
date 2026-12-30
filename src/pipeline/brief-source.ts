@@ -126,7 +126,7 @@ async function primarySource(item: SignalItem, load: typeof loadPage): Promise<B
   const post = item.sourceId === 'x-watch' || isPersonal(item);
   const summary = item.sourceId === 'hn-ai' ? '' : item.summary ?? '';
   const fallback: BriefSource = {
-    title: item.title, text: [item.title, summary].filter(Boolean).join(' '),
+    title: item.title, text: item.postText || [item.title, summary].filter(Boolean).join(' '),
     basis: post ? 'post' : 'excerpt',
   };
   if (post || isXUrl(item.url)) return fallback;

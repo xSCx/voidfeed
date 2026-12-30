@@ -22,17 +22,15 @@ export const DEFAULT_SOURCES: SourceConfig[] = [
   {
     id: 'ainews-x',
     maxAgeHours: 72,
-    poolLimit: 4,
     type: 'ainews-twitter',
     label: 'X · AINEWS',
     enabled: true,
     weight: 1.25,
-    limit: 16,
+    limit: 100,
     url: 'https://www.latent.space/feed',
   },
   {
     id: 'hn-ai',
-    poolLimit: 6,
     type: 'hackernews',
     label: 'HN',
     enabled: true,
@@ -66,7 +64,6 @@ export const DEFAULT_SOURCES: SourceConfig[] = [
   },
   {
     id: 'hf-papers',
-    poolLimit: 5,
     type: 'huggingface',
     label: 'HF PAPER',
     enabled: true,
@@ -77,7 +74,6 @@ export const DEFAULT_SOURCES: SourceConfig[] = [
   {
     id: 'tldr-ai',
     maxAgeHours: 72,
-    poolLimit: 3,
     type: 'rss',
     label: 'TLDR AI',
     enabled: true,
@@ -87,7 +83,6 @@ export const DEFAULT_SOURCES: SourceConfig[] = [
   },
   {
     id: 'simon-willison',
-    poolLimit: 4,
     type: 'rss',
     label: 'SIMON',
     enabled: true,
@@ -113,7 +108,6 @@ export const DEFAULT_SOURCES: SourceConfig[] = [
   },
   {
     id: 'github-ai',
-    poolLimit: 5,
     type: 'github',
     label: 'GITHUB',
     enabled: true,
@@ -136,7 +130,7 @@ export function getDefaultConfig(): VoidfeedConfig {
     },
     refresh: {
       intervalMinutes: 15,
-      maxItems: 48,
+      maxItems: 100,
       retentionHours: 168,
       cacheFile: defaultCachePath(),
     },
@@ -165,6 +159,11 @@ export function getDefaultConfig(): VoidfeedConfig {
       filterNoise: true,
     },
     ask: 'copy',
+    music: {
+      enabled: false,
+      port: 26538,
+      tokenFile: path.join(os.homedir(), 'youtube-music-bridge', '.auth-token'),
+    },
     usage: {
       enabled: false,
       intervalMinutes: 30,
@@ -244,7 +243,14 @@ export function loadConfig(explicitPath?: string): { config: VoidfeedConfig; con
     };
   });
 
+  const music = { ...defaults.music, ...parsed.music };
+  if (typeof music.enabled !== 'boolean') throw new Error('Invalid music.enabled');
+  if (!Number.isInteger(music.port) || music.port < 1 || music.port > 65535) throw new Error('Invalid music.port');
+  if (typeof music.tokenFile !== 'string' || !music.tokenFile.trim()) throw new Error('Invalid music.tokenFile');
+  music.tokenFile = expandHome(music.tokenFile);
+
   const merged: VoidfeedConfig = {
+    music,
     interests: parsed.interests,
     recap: parsed.recap,
     server: {
@@ -303,8 +309,9 @@ export function loadConfig(explicitPath?: string): { config: VoidfeedConfig; con
       id: 'x-watch', type: 'x-watch', label: 'X · WATCH', enabled: true,
       onlyWhenActive: parsed.xWatch.onlyWhenActive,
       aiOnlyHandles: parsed.xWatch.aiOnlyHandles, accountsPerRefresh: parsed.xWatch.accountsPerRefresh,
-      handles: parsed.xWatch.handles, dailyReads: parsed.xWatch.dailyReads, totalReads: parsed.xWatch.totalReads,
-      firstParty: true, poolLimit: 6, maxAgeHours: 48,
+      handles: parsed.xWatch.handles, verbatimHandles: parsed.xWatch.verbatimHandles,
+      dailyReads: parsed.xWatch.dailyReads, totalReads: parsed.xWatch.totalReads,
+      firstParty: true, maxAgeHours: 48,
     });
   }
   if (merged.sources.filter(s => s.type === 'x-watch').length > 1) throw new Error('Use one X watch list');
@@ -334,7 +341,7 @@ export function loadConfig(explicitPath?: string): { config: VoidfeedConfig; con
 
   if (!merged.usage.enabled || ![merged.usage.agy, merged.usage.codex, merged.usage.claude].some(p => p.enabled)) {
     merged.usage.enabled = false;
-    merged.display.showUsage = false;
+    if (!music.enabled) merged.display.showUsage = false;
   }
 
   // Environment overrides for quick scripting

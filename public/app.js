@@ -1,4 +1,5 @@
-import { boardPages, selectBoard } from './board.js';
+import { boardPages, nextRotation, prioritizeHighlights, refillRecap, selectBoard } from './board.js';
+import { initMusicRail } from './music.js';
 import { enableDesktopClicks } from './desktop.js';
 
 (() => {
@@ -14,6 +15,8 @@ import { enableDesktopClicks } from './desktop.js';
     dismissedCount: 0,
     updatedAt: null,
     usage: null,
+    usageEnabled: false,
+    musicEnabled: false,
     xStatus: null,
     mode: 'board',
     theme: 'editorial',
@@ -105,20 +108,24 @@ import { enableDesktopClicks } from './desktop.js';
   }
 
   let recap = null;
+  let upcomingHighlights = [];
   let lastRecap = '';
   const recapRequested = params.get('recap') === '1';
   function acceptRecap(data) {
     if (state.mode !== 'board' || !data || (!recapRequested && params.get('live') === '0')) return;
-    const key = recapRequested ? 'manual' : String(data.at);
+    const key = recapRequested ? 'manual' : data.daily ? new Date(data.at).toDateString() : String(data.at);
     if (key === lastRecap || (!data.ids.length && !recapRequested)) return;
-    if (!recapRequested) {
-      try {
-        if (localStorage.getItem('voidfeed.lastRecap') === key) return;
-        localStorage.setItem('voidfeed.lastRecap',key);
-      } catch { /* Session only. */ }
-    }
     lastRecap = key;
-    recap = data;
+    if (recapRequested) {
+      recap = data;
+      return;
+    }
+    try {
+      if (localStorage.getItem('voidfeed.lastRecap') === key) return;
+      localStorage.setItem('voidfeed.lastRecap',key);
+    } catch { /* Session only. */ }
+    // An incoming recap must not replace the screen under a pending click.
+    upcomingHighlights = data.ids;
   }
 
   function leaveRecap() {
@@ -205,6 +212,8 @@ import { enableDesktopClicks } from './desktop.js';
   }
 
   function pickCopy(item) {
+    const post = window.voidfeedPost(item);
+    if (post) return { ...post, subClass: 'post-zh', originalRef: '' };
     const hasZhSummary = Boolean(item.summaryZh);
     const shortPost = item.sourceId === 'x-watch' && !item.summary && item.title.length <= 70;
     const hasZhTitle = Boolean(item.titleZh);
@@ -234,11 +243,12 @@ import { enableDesktopClicks } from './desktop.js';
 
   // Measure the actual rows in this font, language, and safe area. A fixed
   // item count used to put the last headline below the Dock on short displays.
-  function paginateBoard() {
+  function paginateBoard(fillTo) {
     const measure = document.createElement('div');
     measure.className = 'board-list board-measure';
     measure.setAttribute('aria-hidden', 'true');
-    const rows = state.board.rows;
+    const rows = prioritizeHighlights(state.board.rows, upcomingHighlights);
+    upcomingHighlights = [];
     const limit = Math.max(1, state.pageSize - Number(!!state.board.lead));
     measure.innerHTML = rows.map(item => renderRowHtml(item, true)).join('');
     els.boardStage.append(measure);
@@ -246,7 +256,7 @@ import { enableDesktopClicks } from './desktop.js';
     const heights = new Map(Array.from(measure.children, (el, i) =>
       [rows[i].id, el.getBoundingClientRect().height]));
     measure.remove();
-    const plan = boardPages(rows, heights, room, limit, state.boardPages, state.boardPage, shown);
+    const plan = boardPages(rows, heights, room, limit, state.boardPages, state.boardPage, shown, Date.now(), fillTo);
     state.boardPages = plan.pages;
     state.boardPage = plan.index;
   }
@@ -288,7 +298,7 @@ import { enableDesktopClicks } from './desktop.js';
     els.btnMode.textContent = modeLabels[state.mode] || '分页';
     els.btnLang.textContent = langLabels[state.lang] || '中文';
     els.btnImages.textContent = state.showImages ? '配图:开' : '配图:关';
-    els.btnUsage.textContent = state.showUsage ? '用量:开' : '用量:关';
+    els.btnUsage.textContent = state.showUsage ? '侧栏:开' : '侧栏:关';
     els.btnPause.textContent = state.paused ? '继续' : '暂停';
 
     const showBatchControls = state.mode === 'board' || state.mode === 'spotlight';
@@ -339,7 +349,7 @@ import { enableDesktopClicks } from './desktop.js';
         <button type="button" class="signal-link brief-trigger" data-brief="${escapeHtml(item.id)}" aria-expanded="false">
           <div class="signal-main">
             <div class="signal-meta">${buildMetaHtml(item, false, false)}</div>
-            <h2 class="signal-title">${escapeHtml(copy.primary)}</h2>
+            <h2 class="signal-title${item.postText ? ' post-preview' : ''}">${escapeHtml(copy.primary)}</h2>
             ${subHtml}
             ${origHtml}
           </div>
@@ -353,7 +363,7 @@ import { enableDesktopClicks } from './desktop.js';
   function renderBreakingRowHtml(item) {
     const copy = pickCopy(item);
     const subHtml = copy.secondary
-      ? `<p class="breaking-sub">${escapeHtml(copy.secondary)}</p>`
+      ? `<p class="breaking-sub${item.postText ? ' post-zh' : ''}">${escapeHtml(copy.secondary)}</p>`
       : '';
     const imgHtml =
       state.showImages && item.imageUrl
@@ -364,7 +374,7 @@ import { enableDesktopClicks } from './desktop.js';
         <button type="button" class="breaking-link brief-trigger" data-brief="${escapeHtml(item.id)}" aria-expanded="false">
           <div class="breaking-main">
             <div class="signal-meta">${buildMetaHtml(item, false, true)}</div>
-            <h2 class="breaking-title">${escapeHtml(copy.primary)}</h2>
+            <h2 class="breaking-title${item.postText ? ' post-preview' : ''}">${escapeHtml(copy.primary)}</h2>
             ${subHtml}
           </div>
           ${imgHtml}
@@ -435,11 +445,13 @@ import { enableDesktopClicks } from './desktop.js';
     if (!canAutoRotate) return;
 
     const ms = Math.max(8, state.rotateSeconds) * 1000;
+    const next = recap ? null : nextRotation(state.boardPages, state.boardPage, shown, ms);
     state.boardTimer = setTimeout(() => {
       if (state.mode === 'board' && !reader.active && !state.paused && !state.boardHover) {
-        advanceBoardPage(1);
+        if (recap) leaveRecap();
+        else if (next) advanceBoardPage(next.page - state.boardPage);
       }
-    }, ms);
+    }, next?.delay ?? ms);
   }
 
   let boardMarkup;
@@ -448,9 +460,10 @@ import { enableDesktopClicks } from './desktop.js';
     if (recap) {
       boardMarkup = undefined;
       const batch = state.board.rows;
-      const label = recapRequested ? '过去 24 小时' : recap.daily ? '过去 12 小时' : '离开期间';
+      const label = recap.refilled ? '今日回顾' : '过去 24 小时';
       els.boardList.innerHTML = '<div class="recap-title"><span>' + label + ' · ' +
-        (batch.length ? batch.length + ' 件值得关注的事' : '暂无重要更新') +
+        (batch.length ? batch.length + (recap.refilled ? ' 条' : ' 件值得关注的事') : '暂无重要更新') +
+        ' · 共 ' + (state.breaking.length + state.items.length) + ' 条未读' +
         '</span><button class="brief-action" id="endRecap">返回信息流 →</button></div>' +
         batch.map(item=>renderRowHtml(item)).join('');
       document.getElementById('endRecap').onclick = leaveRecap;
@@ -551,8 +564,10 @@ import { enableDesktopClicks } from './desktop.js';
       els.spotlightDismiss.dataset.id = item.id;
       els.spotlightMeta.innerHTML = buildMetaHtml(item, true, false);
       els.spotlightTitle.textContent = copy.primary;
+      els.spotlightTitle.classList.toggle('post-preview', !!item.postText);
+      els.spotlightSummary.classList.toggle('post-zh', !!item.postText);
       els.spotlightSummary.textContent = copy.secondary;
-      els.spotlightSummary.style.display = copy.secondary ? 'block' : 'none';
+      els.spotlightSummary.style.display = copy.secondary ? (item.postText ? '-webkit-box' : 'block') : 'none';
       els.spotlightOriginal.textContent = copy.originalRef;
       els.spotlightOriginal.style.display = copy.originalRef ? 'block' : 'none';
 
@@ -762,14 +777,15 @@ import { enableDesktopClicks } from './desktop.js';
 
   /* ---------- Status & Dismiss Actions ---------- */
 
-  function render(animateBoard = false) {
+  function render(animateBoard = false, fillTo = 0) {
     if (reader.active) reader.close();
     applyDisplayClasses();
     state.board = selectBoard(state.breaking, state.items, state.breakingHours, Date.now(), state.mode === 'board', state.headlineOrder);
     if (state.mode !== 'board') recap = null;
     if (recap) {
       const all = [...state.breaking,...state.items];
-      const rows = recap.ids.map(id=>all.find(item=>item.id===id)).filter(Boolean);
+      const { recap: updated, rows } = refillRecap(recap, all, shown);
+      recap = updated;
       if (rows.length || (recapRequested && !recap.ids.length)) {
         state.board = { rows, expiresAt:Infinity };
       } else recap = null;
@@ -789,7 +805,7 @@ import { enableDesktopClicks } from './desktop.js';
       }
     }
 
-    if (state.mode === 'board' && !recap) paginateBoard();
+    if (state.mode === 'board' && !recap) paginateBoard(fillTo);
     renderXStatus();
 
     clearBoardTimer();
@@ -817,10 +833,11 @@ import { enableDesktopClicks } from './desktop.js';
     // An old feed response must not undo local clicks, even during the fade.
     feedRequest++;
     if (animate) await new Promise(resolve => setTimeout(resolve, 180));
+    const fillTo = animate && state.mode === 'board' ? currentBoardItems().length : 0;
     state.breaking = state.breaking.filter(it => !pendingDismissals.has(it.id));
     state.items = state.items.filter(it => !pendingDismissals.has(it.id));
     state.dismissedCount += ids.length;
-    if (!reader.active) render(state.mode === 'board' && ids.length > 1);
+    if (!reader.active) render(state.mode === 'board' && ids.length > 1, fillTo);
     else deferredFeed = true;
 
     try {
@@ -919,6 +936,7 @@ import { enableDesktopClicks } from './desktop.js';
     }
   }
 
+  let stopMusic;
   async function loadFeed(preserveMode = false) {
     if (pendingDismissals.size) return;
     const request = ++feedRequest;
@@ -929,13 +947,21 @@ import { enableDesktopClicks } from './desktop.js';
       const data = await res.json();
       if (request !== feedRequest) return;
       if (reader.active) { deferredFeed = true; return; }
-      if (!preserveMode) {
-        mergeDisplayConfig(data.display);
-        if (data.usageEnabled === false) state.showUsage = false;
+      const usageEnabled = data.usageEnabled === true;
+      const musicEnabled = data.musicEnabled === true;
+      const changed = usageEnabled !== state.usageEnabled || musicEnabled !== state.musicEnabled;
+      if (!preserveMode || changed) mergeDisplayConfig(data.display);
+      els.btnUsage.hidden = !usageEnabled && !musicEnabled;
+      if (els.btnUsage.hidden) state.showUsage = false;
+      if (changed) {
+        state.usageEnabled = usageEnabled;
+        state.musicEnabled = musicEnabled;
+        if (usageEnabled) void loadUsage();
+        stopMusic?.();
+        stopMusic = musicEnabled ? initMusicRail(usageEnabled) : undefined;
       }
       acceptRecap(data.recap);
       reader.configure(data.reader);
-      els.btnUsage.hidden = data.usageEnabled === false;
       state.headlineOrder = data.headlineOrder;
       state.breaking = Array.isArray(data.breaking) ? data.breaking : [];
       state.items = Array.isArray(data.items) ? data.items : [];
@@ -959,6 +985,7 @@ import { enableDesktopClicks } from './desktop.js';
   }
 
   async function loadUsage(force = false) {
+    if (!state.usageEnabled) return;
     try {
       if (force) els.btnUsageRefresh.disabled = true;
       const res = await fetch(force ? '/api/usage/refresh' : '/api/usage', {
@@ -1018,6 +1045,7 @@ import { enableDesktopClicks } from './desktop.js';
     if (state.mode !== 'board') return;
     const ids = (recap ? state.board.rows : currentBoardItems()).map((it) => it.id);
     if (ids.length > 0) {
+      recap = null;
       void dismissIds(ids);
     }
   });
@@ -1054,6 +1082,7 @@ import { enableDesktopClicks } from './desktop.js';
   });
 
   els.btnUsage.addEventListener('click', () => {
+    if (els.btnUsage.hidden) return;
     state.showUsage = !state.showUsage;
     render(false);
     if (state.showUsage && !state.usage) void loadUsage(false);
@@ -1115,7 +1144,7 @@ import { enableDesktopClicks } from './desktop.js';
   });
 
   window.addEventListener('keydown', (e) => {
-    if (reader.active || e.defaultPrevented || (e.key === ' ' && e.target.closest?.('button, a'))) return;
+    if (reader.active || e.defaultPrevented || e.target.matches?.('input') || (e.key === ' ' && e.target.closest?.('button, a'))) return;
     if (e.key === 'm' || e.key === 'M') {
       els.btnMode.click();
     } else if (e.key === 'l' || e.key === 'L') {
@@ -1163,7 +1192,6 @@ import { enableDesktopClicks } from './desktop.js';
 
   enableDesktopClicks();
   void loadFeed(false);
-  void loadUsage(false);
   if (params.get('live') !== '0') {
     connectEvents();
   }

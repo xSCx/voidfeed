@@ -108,3 +108,67 @@ test('repagination keeps each live ID once when a story changes height or source
     4, 4, [], 0, new Map([['old', 1]]));
   assert.deepEqual(pages.map((page: SignalItem[]) => page.map(it => it.id).join('')), ['a','cd','ef','b']);
 });
+
+const { nextRotation } = await import(pathToFileURL('public/board.js').href);
+test('Agent WeChat cannot automatically repeat in a six-minute loop, even after an ID change', () => {
+  const pages = ['abcd','efgh','ijkl','mnop','qrst','uvwx','yz12','3456'].map(rows);
+  const seen = new Map<string, number>();
+  let time = now;
+  for (let i = 0; i < pages.length; i++) {
+    for (const row of pages[i]) seen.set(row.id, time);
+    if (i < 7) assert.deepEqual(nextRotation(pages,i,seen,45000,time),{page:i+1,delay:45000});
+    time += 45000;
+  }
+  pages[0][0] = item('agent-wechat', 4, {relatedIds:['a']});
+  assert.deepEqual(nextRotation(pages,7,seen,45000,time), {page:0, delay:24*60000});
+  assert.deepEqual(nextRotation(pages,7,seen,45000,time+hour), {page:0, delay:180000});
+  assert.equal(nextRotation([pages[0]],0,seen,45000,time),undefined);
+});
+
+test('new arrivals bypass a cooling page and remain accessible with manual back and next', () => {
+  const seen = new Map(Array.from('abcd',id=>[id,now-60000] as const));
+  const pool = rows('abcde');
+  const { pages, index } = boardPages(pool, new Map(pool.map(i=>[i.id,1])),2,2,[rows('ab'),rows('cd')],0,seen,now);
+  assert.deepEqual(pages.map((p:SignalItem[])=>p.map(i=>i.id).join('')), ['ab','e','cd']);
+  assert.deepEqual(nextRotation(pages,index,seen,45000,now), {page:1,delay:45000});
+  assert.deepEqual(nextRotation([rows('ab'),rows('cd'),rows('e')],0,seen,45000,now), {page:2,delay:45000});
+});
+
+const { prioritizeHighlights, refillRecap } = await import(pathToFileURL('public/board.js').href);
+test('automatic recap promotes live rows without hiding the rest or duplicating the pinned lead', () => {
+  const pool = rows('abcdefghijklmnopqrs');
+  const board = selectBoard([],pool,36,now,true,['b']);
+  const ordered = prioritizeHighlights(board.rows, ['q','b','d','q','gone']);
+  const { pages } = boardPages(ordered,new Map(pool.map(i=>[i.id,1])),4,4,[],0,new Map(),now);
+  assert.deepEqual(pages[0].map((i:SignalItem)=>i.id), ['q','d','a','c']);
+  assert.equal(pages.length,5);
+  assert.deepEqual([board.lead,...pages.flat()].map(i=>i.id).sort(), pool.map(i=>i.id));
+});
+test('recap replaces only the dismissed row and keeps its replacement across server updates', () => {
+  const recap = { ids: ['a', 'b', 'c'], since: now - 12 * hour };
+  const seen = new Map([['d', now]]);
+  const first = refillRecap(recap, rows('acde'), seen);
+  assert.deepEqual(first.recap.ids, ['a','e','c']);
+  assert.equal(first.recap.refilled, true);
+  const next = refillRecap(first.recap, rows('facde'), seen);
+  assert.deepEqual(next.recap.ids, first.recap.ids);
+  const waiting = refillRecap(next.recap, rows('e'), seen);
+  assert.deepEqual(waiting.rows.map((i:SignalItem)=>i.id), ['e']);
+  assert.deepEqual(refillRecap(waiting.recap, rows('efg'), seen).recap.ids, ['f','e','g']);
+});
+
+test('single dismissal can fill from other pages, skips oversized rows and never duplicates an ID', () => {
+  const seen = new Map(Array.from('abcdef', (id,i)=>[id,now-100+i]));
+  const refill = (ids:string, pages:string[], index:number) => {
+    const pool = rows(ids);
+    const result = boardPages(pool, new Map(pool.map(it => [it.id, it.id === 'z' ? 2 : 1])),
+      2, 2, pages.map(rows), index, seen, now, 2);
+    const order = result.pages.flat().map((r:SignalItem)=>r.id);
+    assert.deepEqual([...order].sort(), [...ids].sort());
+    return result.pages[result.index].map((r:SignalItem)=>r.id).join('');
+  };
+  assert.equal(refill('acdezg', ['ab','cd','ez','g'], 0), 'ag');
+  assert.equal(refill('acde', ['ab','cd','e'], 0), 'ac');
+  assert.equal(refill('abc', ['ab','cd'], 1), 'ca');
+  assert.equal(refill('a', ['ab'], 0), 'a');
+});

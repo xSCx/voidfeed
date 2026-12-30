@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { extractHtmlImage, isAcceptableImageUrl } from '../src/pipeline/media.js';
-import { extractTwitterRecapBullets } from '../src/sources/ainews-twitter.js';
+import { AiNewsTwitterAdapter, extractTwitterRecapBullets } from '../src/sources/ainews-twitter.js';
 import { parseGitHubTrendingHtml } from '../src/sources/github.js';
 
 test('extractTwitterRecapBullets extracts X-linked bullets from AI Twitter Recap only', () => {
@@ -31,6 +31,21 @@ test('extractTwitterRecapBullets extracts X-linked bullets from AI Twitter Recap
   assert.equal(bullets[1].title, 'Monitoring gap');
   assert.equal(bullets[1].parent,0);
   assert.equal(bullets[1].author, '@getsuperintel');
+});
+
+test('AI News caps each refresh at 100 across issues and respects explicit limits', async () => {
+  const issues = [0, 1, 2].map(issue => {
+    const bullets = Array.from({ length: 45 }, (_, i) =>
+      `<li><p><b>Story number ${issue}-${i}</b>: <a href="https://x.com/news/status/${issue * 45 + i}">link</a></p></li>`);
+    return `<item><title>[AINews] Issue ${issue}</title><description><![CDATA[<h1>AI Twitter Recap</h1>${bullets.join('')}]]></description></item>`;
+  });
+  const url = 'data:application/xml,' + encodeURIComponent(`<rss>${issues.join('')}</rss>`);
+  const src = { id: 'ainews-x', type: 'ainews-twitter' as const, label: 'AI News', url };
+  const adapter = new AiNewsTwitterAdapter();
+  const items = await adapter.fetch(src);
+  assert.equal(items.length, 100);
+  assert.equal(items[99].title, 'Story number 2-9');
+  assert.equal((await adapter.fetch({ ...src, limit: 12 })).length, 12);
 });
 
 test('parseGitHubTrendingHtml extracts repo name, description, language, and daily stars', () => {

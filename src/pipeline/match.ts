@@ -69,6 +69,8 @@ function citesAnnouncement(media: Features, original: Features) {
 export function matches(a: Features, b: Features) {
   if (a.item.id === b.item.id) return true;
   if ([...a.keys].some(k=>b.keys.has(k))) return true;
+  // Similar wording from two watched authors does not make them the same post.
+  if (a.item.postText || b.item.postText) return false;
   if (!compatible(a.item,b.item)) return false;
   if (citesAnnouncement(a,b) || citesAnnouncement(b,a)) return true;
   if (a.titles.some(t => t.length >= 10 && b.titles.includes(t))) return true;

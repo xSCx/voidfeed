@@ -676,7 +676,106 @@ body.theme-terminal .signal-sub {
   color: var(--text-faint);
 }
 
-/* ---------- Zone 3: AI Usage Rail (AGY + Codex) ---------- */
+/* Right rail */
+.rail-switch:not([hidden]) {
+  display: flex;
+  flex: none;
+  gap: 20px;
+  border-bottom: 1px solid #202022;
+}
+.rail-switch button, .music-buttons button {
+  font: inherit;
+  color: var(--text-muted);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.rail-switch button {
+  padding: 8px 2px 10px;
+  font-size: 13px;
+  border-bottom: 2px solid transparent;
+}
+.rail-switch button[aria-pressed=true] { color: #ededed; border-color: currentColor; }
+.rail-switch button:hover, .music-buttons button:hover { color: white; }
+.desktop-wallpaper :where(.rail-switch button, .music-buttons button), .desktop-wallpaper #musicSeek { background-color: rgba(0,0,0,.02); }
+#usagePanel { position: relative; }
+#musicPanel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 260px;
+  max-height: 610px;
+}
+.music-track { min-height: 78px; display: flex; align-items: center; gap: 14px; padding: 20px 0 10px; }
+.music-track img { flex: none; border-radius: 5px; object-fit: cover; }
+.music-track div { min-width: 0; }
+.music-track :is(h2,p) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.music-track h2 { font-size: 17px; font-weight: 550; line-height: 24px; color: #e3e3e5; }
+.music-track p { font-size: 13px; line-height: 21px; color: var(--text-muted); }
+.lyric-window {
+  position: relative;
+  overflow: hidden;
+  flex: 1;
+  mask-image: linear-gradient(var(--fade-top, #000), #000 17%, #000 83%, var(--fade-bottom, #000));
+}
+#lyricLines {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  transition: transform .4s cubic-bezier(.22,.7,.22,1);
+}
+#lyricLines p {
+  color: #828285;
+  font-size: 17px;
+  line-height: 1.5;
+  padding: 9px 0;
+  overflow-wrap: anywhere;
+  transition: color .3s;
+}
+#lyricLines p[aria-current] { color: #f7f7f8; font-weight: 600; }
+#lyricLines span {
+  display: block;
+  margin-top: 3px;
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 400;
+  opacity: .84;
+}
+#lyricLines p[aria-current] span { opacity: .92; }
+#musicStatus:not([hidden]) {
+  display: grid;
+  align-items: center;
+  height: 100%;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text-muted);
+}
+.music-player { position: relative; margin-top: 8px; padding-bottom: 20px; }
+#musicSeek {
+  --filled: 0%;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 24px;
+  background: linear-gradient(to right, #ceced0 var(--filled), #303032 var(--filled)) center / 100% 4px no-repeat;
+  cursor: pointer;
+  touch-action: none;
+}
+#musicSeek::-webkit-slider-thumb { appearance: none; background: #eee; width: 11px; height: 11px; border-radius: 50%; }
+#musicSeek::-moz-range-thumb { border: none; background: #eee; width: 11px; height: 11px; border-radius: 50%; }
+.music-time { display: flex; justify-content: space-between; color: var(--text-muted); font: 11px var(--font-mono); }
+.music-buttons { display: flex; align-items: center; justify-content: center; gap: 18px; }
+.music-buttons button { display: grid; place-items: center; width: 44px; height: 44px; color: #d3d3d5; }
+.music-buttons svg { width: 22px; height: 22px; fill: currentColor; }
+#musicToggle { border-radius: 50%; background: #e4e4e6; color: black; }
+#musicToggle:hover { background: white; }
+#musicToggle svg { width: 25px; height: 25px; }
+#musicPanel :disabled { cursor: default; opacity: .35; }
+#musicError { position: absolute; bottom: 0; width: 100%; text-align: center; font-size: 12px; color: var(--accent); }
+@media (prefers-reduced-motion: reduce) {
+  #lyricLines, #lyricLines p { transition: none; }
+}
 
 .usage-zone {
   position: relative;
@@ -1787,3 +1886,33 @@ body.archive-body {
 .brief-references a { font-size:14px; }
 .recap-title { display:flex; justify-content:space-between; align-items:center; gap:8px; color:var(--accent); font:500 16px/1.6 var(--font-body); padding:10px 0 18px; }
 .board-list:has(.recap-title) { overflow-y:auto; max-height:100%; }
+
+/* Watch list previews stay within a page. The reader preserves the full post. */
+.post-preview, .post-zh {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.archive-item .post-preview, .archive-item .post-zh {
+  display: block;
+  white-space: pre-wrap;
+  -webkit-line-clamp: unset;
+}
+.post-original, .post-translation {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 400 17px/1.7 var(--font-body);
+  margin: 14px 0 0;
+  color: var(--text-primary);
+}
+.post-original a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.post-label {
+  border-top: 1px solid var(--hairline-strong);
+  padding-top: 20px;
+  margin: 24px 0 0;
+  font: 13px/1.5 var(--font-body);
+  color: var(--text-muted);
+}
+.post-translation { margin-top: 8px; color: #ceced0; line-height: 1.85; }

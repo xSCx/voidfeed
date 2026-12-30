@@ -28,7 +28,7 @@ export function headlineCandidates(items: SignalItem[], sources: SourceConfig[],
     if (!(age >= 0 && age < DAY) || item.fromExtension || kind === 'x-timeline') return false;
     if (item.sourceId === 'hn-ai' || kind === 'hackernews') return false;
     if ((item.sourceId === 'github-ai' || kind === 'github') && !item.alsoOn?.length) return false;
-    return !!(item.titleZh || item.title) && !!(item.summaryZh || item.summary);
+    return !!(item.titleZh || item.title) && !!(item.translationZh || item.summaryZh || item.summary);
   }).sort((a,b) => a.id.localeCompare(b.id));
 }
 
@@ -38,7 +38,7 @@ export async function rankHeadlines(
   if (!llm.enabled || !candidates.length) return undefined;
   const payload = JSON.stringify(candidates.map((item, index) => ({
     index, source: item.sourceLabel, primary: !!item.firstParty, coverage: [...(item.alsoOn ?? [])].sort(),
-    title: item.title.slice(0, 220), summary: (item.summaryZh || item.summary || '').slice(0, 320),
+    title: item.title.slice(0, 220), summary: (item.translationZh || item.summaryZh || item.summary || '').slice(0, 320),
   })));
   // No timestamps, rank scores or Star counters in the cache key for screened
   // articles. A timer tick or shuffle alone must not trigger another call.

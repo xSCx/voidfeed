@@ -6,7 +6,7 @@ import type { SignalItem, SourceAdapter, SourceConfig } from '../types.js';
 import { fetchJson } from '../utils/http.js';
 import { cleanSignalText, inferTags, stableId, truncateText } from '../utils/text.js';
 
-interface Post { id: string; text: string; created_at: string }
+interface Post { id: string; text: string; note_tweet?: { text?: string }; created_at: string }
 interface SearchResult { data?: Post[]; meta?: { result_count?: number }; errors?: unknown[] }
 interface Ledger {
   day: string;
@@ -66,12 +66,14 @@ export class XWatchAdapter implements SourceAdapter {
     if (!file) throw new Error('Missing X watch ledger path');
     const handles = [...new Set((src.handles ?? []).map(normalizeHandle))];
     const aiOnly = new Set((src.aiOnlyHandles ?? []).map(normalizeHandle));
+    const verbatim = new Set((src.verbatimHandles ?? []).map(normalizeHandle));
+    if ([...verbatim].some(h => !handles.includes(h))) throw new Error('Unwatched verbatim account');
     const size = src.accountsPerRefresh ?? 1;
     if (!Number.isInteger(size) || size < 1 || size > 6 || [...aiOnly].some(h => !handles.includes(h))) {
       throw new Error('Invalid X watch batch or filtered account');
     }
-    if (!handles.length || handles.length > 20 || handles.some(h => !/^[a-z0-9_]{1,15}$/.test(h))) {
-      throw new Error('Expected 1–20 X handles');
+    if (!handles.length || handles.length > 50 || handles.some(h => !/^[a-z0-9_]{1,15}$/.test(h))) {
+      throw new Error('Expected 1–50 X handles');
     }
     const daily = cap(src.dailyReads ?? 30, 2000);
     const total = cap(src.totalReads ?? 2000, 2000);
@@ -120,7 +122,8 @@ export class XWatchAdapter implements SourceAdapter {
         const url = new URL('https://api.x.com/2/tweets/search/recent');
         const filter = aiOnly.has(handle) ? ' ' + AI_FILTER : '';
         url.searchParams.set('query', 'from:' + handle + filter + ' -is:reply -is:retweet');
-        url.searchParams.set('tweet.fields', 'created_at');
+        const full = verbatim.has(handle);
+        url.searchParams.set('tweet.fields', full ? 'created_at,note_tweet' : 'created_at');
         url.searchParams.set('max_results', String(PAGE));
         if (state.cursor[key] && time - (checked[key] ?? 0) < 6 * 24 * HOUR) {
           url.searchParams.set('since_id', state.cursor[key]);
@@ -149,12 +152,16 @@ export class XWatchAdapter implements SourceAdapter {
           state.total -= PAGE - posts.length;
           for (const p of posts) {
             if (BigInt(p.id) > BigInt(state.cursor[key] ?? '0')) state.cursor[key] = p.id;
-            const text = cleanSignalText(p.text);
+            const note = p.note_tweet?.text;
+            const raw = full && typeof note === 'string' && note.trim() ? note : p.text;
+            if (!raw.trim()) continue;
+            const text = cleanSignalText(raw) || (full ? raw.trim() : '');
             const title = truncateText(text, 125);
-            if (title.length < 12) continue;
+            if (!full && title.length < 12) continue;
             items.push({
               id: stableId([src.id, p.id]), sourceId: src.id, sourceLabel: src.label, author: key,
-              title, summary: text.length > title.length ? truncateText(text.slice(title.length - 1), 200) : undefined,
+              title, postText: full ? raw : undefined,
+              summary: !full && text.length > title.length ? truncateText(text.slice(title.length - 1), 200) : undefined,
               publishedAt: new Date(p.created_at).toISOString(), fetchedAt: now,
               url: 'https://x.com/' + handle + '/status/' + p.id, tags: inferTags(text, ['X']), score: 91,
             });
@@ -168,6 +175,7 @@ export class XWatchAdapter implements SourceAdapter {
         }
         save();
       }
+      console.log(`[voidfeed] X watch ${now}: accounts=${state.lastBatch.length} returned=${state.lastCount} short=${state.lastCount-items.length}`);
       return items;
     } finally {
       fs.closeSync(fd);
@@ -181,6 +189,7 @@ export function watchStatus(src: SourceConfig, now = Date.now()) {
   const dailyLimit = src.dailyReads ?? 30;
   const totalLimit = src.totalReads ?? 2000;
   const base = { handles: src.handles ?? [], aiOnlyHandles: src.aiOnlyHandles ?? [],
+    verbatimHandles: src.verbatimHandles ?? [],
     accountsPerRefresh: src.accountsPerRefresh ?? 1, dailyLimit, totalLimit };
   try {
     if (!src.watchLedger || !fs.existsSync(src.watchLedger)) return { ...base, state: 'waiting', daily: 0, total: 0 };

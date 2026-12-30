@@ -6,6 +6,32 @@ window.voidfeedFeedback = async function(action, id, preferences) {
   return response.json();
 };
 
+window.voidfeedPost = function(item) {
+  if (item.sourceId !== 'x-watch' || !item.postText) return null;
+  const translation = item.translationZh || '';
+  return { primary: item.postText, secondary: translation.trim() === item.postText.trim() ? '' : translation };
+};
+
+// Only original URLs become links. Post markup and translations stay plain text.
+function postParagraph(text) {
+  const p = document.createElement('p');
+  p.className = 'post-original';
+  p.dir = 'auto';
+  let start = 0;
+  for (const match of text.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
+    const url = match[0].replace(/[.,!?。，！？、）)]+$/, '');
+    const a = document.createElement('a');
+    a.href = url;
+    a.textContent = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    p.append(text.slice(start, match.index), a);
+    start = match.index + url.length;
+  }
+  p.append(text.slice(start));
+  return p;
+}
+
 // The list stays mounted behind the reader so its page, filters and focus survive.
 window.createBriefReader = function createBriefReader(findItem, onChange) {
   let current = null;
@@ -220,7 +246,7 @@ window.createBriefReader = function createBriefReader(findItem, onChange) {
     back.type = 'button';
     const status = node('span', 'brief-status');
     status.setAttribute('role', 'status');
-    header.append(back, options.ai ? status : node('span', 'brief-label', '原文摘录'));
+    header.append(back, options.ai || item.postText ? status : node('span', 'brief-label', '原文摘录'));
     const scroll = node('div', 'brief-scroll');
     scroll.tabIndex = 0;
     const title = node('h2', 'brief-title', item.titleZh || item.title);
@@ -233,11 +259,23 @@ window.createBriefReader = function createBriefReader(findItem, onChange) {
       month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false,
     })));
     const body = node('div', 'brief-body');
-    if (item.summaryZh) body.append(node('p', 'brief-preview', item.summaryZh));
-    const loading = node('div', 'brief-loading');
-    loading.setAttribute('aria-hidden','true');
-    loading.append(node('i',''), node('i',''), node('i',''));
-    body.append(loading);
+    const post = window.voidfeedPost(item);
+    if (post) {
+      title.textContent = item.author || 'X';
+      title.hidden = true;
+      body.append(postParagraph(post.primary));
+      if (post.secondary) {
+        body.append(node('h3', 'post-label', '中文翻译'), node('p', 'post-translation', post.secondary));
+      } else if (options.ai && !item.translationZh) {
+        status.textContent = '译文暂不可用';
+      }
+    } else {
+      if (item.summaryZh) body.append(node('p', 'brief-preview', item.summaryZh));
+      const loading = node('div', 'brief-loading');
+      loading.setAttribute('aria-hidden','true');
+      loading.append(node('i',''), node('i',''), node('i',''));
+      body.append(loading);
+    }
     scroll.append(meta, title, body);
     const footer = node('footer', 'brief-footer');
     const retry = node('button', 'brief-action', '重试');
@@ -271,7 +309,8 @@ window.createBriefReader = function createBriefReader(findItem, onChange) {
     if (!item.fromExtension && !item.privateTimeline) void window.voidfeedFeedback('open',item.id).catch(()=>{});
     const basis = node('span','brief-basis');
     const bar = node('span','brief-progress');
-    footer.append(retry, basis, bar);
+    if (!post) footer.append(retry);
+    footer.append(basis, bar);
     panel.append(header, scroll, footer, createReply(item, scroll));
     const progress = () => {
       const range = scroll.scrollHeight - scroll.clientHeight;
@@ -297,6 +336,7 @@ window.createBriefReader = function createBriefReader(findItem, onChange) {
     onChange(true);
     if (!column) window.scrollTo(0,0);
     scroll.focus({preventScroll:true});
+    if (post) return;
     if (options.ai) void load(entry);
     else {
       retry.hidden = true;

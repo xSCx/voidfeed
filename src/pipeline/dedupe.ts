@@ -5,7 +5,7 @@ import type { Preferences, SignalItem, SourceConfig } from '../types.js';
 
 export function dedupeAndRank(
   items: SignalItem[],
-  opts: { maxItems: number; retentionHours: number; nowMs?: number; sources?: SourceConfig[]; interests?: Preferences; explore?: boolean }
+  opts: { maxItems: number; retentionHours: number; nowMs?: number; sources?: SourceConfig[]; interests?: Preferences; explore?: boolean; priority?: (item: SignalItem) => number }
 ): SignalItem[] {
   const nowMs = opts.nowMs ?? Date.now();
   const rules = new Map(opts.sources?.map(src => [src.id, src]));
@@ -18,6 +18,7 @@ export function dedupeAndRank(
       return Number.isFinite(ts) && ts >= nowMs - hours * 3_600_000 && ts <= nowMs + 3_600_000;
     })
     .sort((a, b) => Number(isPersonal(a)) - Number(isPersonal(b)) ||
+      Number(!!b.postText) - Number(!!a.postText) ||
       Number(!!b.firstParty) - Number(!!a.firstParty) ||
       Number(!!b.reports?.length) - Number(!!a.reports?.length) ||
       Number(a.sourceId==='hn-ai') - Number(b.sourceId==='hn-ai') ||
@@ -53,6 +54,10 @@ export function dedupeAndRank(
         target.sourceLabel = candidate.sourceLabel;
       }
       if (candidate.id !== target.id) continue;
+      if (target.postText && candidate.postText !== target.postText) continue;
+      if (target.postText && !target.translationZh && candidate.translationZh) {
+        target.translationZh = candidate.translationZh;
+      }
       if ((candidate.editorRevision ?? 0) > (target.editorRevision ?? 0)) {
         for (const field of ['category','value','citedKeys','evidenceBasis','editorRevision','titleZh','summaryZh',
           'breaking','breakingChecked','breakingReason'] as const) Object.assign(target, { [field]: candidate[field] });
@@ -86,12 +91,18 @@ export function dedupeAndRank(
     kept.push(features);
   }
 
-  const weights = new Map(kept.map(({item}) => [item, rankWeight(item, nowMs, opts.interests)]));
+  return rankDistinct(kept.map(({item}) => item), opts);
+}
+
+// Re-apply quotas to already grouped stories without merging their aliases again.
+export function rankDistinct(items: SignalItem[], opts: Parameters<typeof dedupeAndRank>[1]) {
+  const rules = new Map(opts.sources?.map(src => [src.id, src]));
+  const nowMs = opts.nowMs ?? Date.now();
+  const weights = new Map(items.map(item => [item, rankWeight(item, nowMs, opts.interests)]));
   const weight = (item: SignalItem) => weights.get(item)!;
   const sourceCounts = new Map<string, number>();
-  const ranked = kept
-    .map((entry) => entry.item)
-    .sort((a, b) => weight(b) - weight(a) || Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+  const ranked = items.slice()
+    .sort((a, b) => (opts.priority?.(b) ?? 0) - (opts.priority?.(a) ?? 0) || weight(b) - weight(a) || Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
     .filter(it => {
       const count = sourceCounts.get(it.sourceId) ?? 0;
       if (count >= (rules.get(it.sourceId)?.poolLimit ?? Infinity)) return false;

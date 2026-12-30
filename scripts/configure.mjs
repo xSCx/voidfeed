@@ -7,7 +7,7 @@ import { stringify } from 'yaml';
 function configure() {
   const options = Object.fromEntries(['agent','usage','screen','port','lang','mode','ask','model','binary','base-url']
     .map(key => [key, {type:'string'}]));
-  const { values:v } = parseArgs({ options: { ...options, x:{type:'boolean'}, write:{type:'boolean'} } });
+  const { values:v } = parseArgs({ options: { ...options, music:{type:'boolean'}, x:{type:'boolean'}, write:{type:'boolean'} } });
   const one = (key, choices) => {
     const value = v[key] ?? choices[0];
     if (!choices.includes(value)) throw new Error('Choose --' + key + ' from ' + choices.join(', '));
@@ -40,6 +40,7 @@ function configure() {
       enabled:true, provider:agent, model:v.model, binaryPath:v.binary, baseUrl:v['base-url'],
     },
     usage:{ enabled:ids.length > 0, ...Object.fromEntries(ids.map(id => [id,{enabled:true}])) },
+    music:{enabled:!!v.music},
     x:{enabled:!!v.x,mode:'extension'},
   };
   const yaml = stringify(config);

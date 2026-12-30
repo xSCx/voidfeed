@@ -21,8 +21,13 @@ function signal(id: string, sourceId: string, title: string, overrides: Partial<
 test('example and built-in sources match, paid watch stays off', () => {
   const { config } = loadConfig('voidfeed.example.yaml');
   assert.equal(config.sources.some(s => s.type === 'x-watch'), false);
+  assert.equal(config.refresh.maxItems, 100);
   assert.equal(new Set(DEFAULT_SOURCES.map(s => s.id)).size, DEFAULT_SOURCES.length);
   assert.deepEqual(config.sources.map(s => s.id).sort(), DEFAULT_SOURCES.map(s => s.id).sort());
+  for (const sources of [config.sources, DEFAULT_SOURCES]) {
+    assert.equal(sources.find(s => s.id === 'ainews-x')?.limit, 100);
+    assert(sources.every(s => s.poolLimit === undefined));
+  }
 });
 
 test('official listing parsers preserve article, date and changelog section links', () => {
@@ -73,12 +78,14 @@ test('headline grouping handles paraphrases and translations but rejects malform
   assert.equal(mergeEvents([{...a,title:'Codex 1.2.5'},{...b,title:'Codex 1.2.6'}],[[0,1]]).length,2);
 });
 
-test('source caps and first-page diversity apply across fresh and cached items', () => {
+test('default feed mixes sources without hiding stories, explicit source caps still work', () => {
   const rows = 'abcdefgh'.split('').map((id,i)=>signal(id,'github-ai','project'+id,{score:95-i}));
   const rest = ['alpha','beta','gamma','delta'].map(id=>signal(id,id,id));
   const ranked = dedupeAndRank([...rows,...rest],options);
-  assert.equal(ranked.filter(r=>r.sourceId==='github-ai').length,5);
+  assert.equal(ranked.filter(r=>r.sourceId==='github-ai').length,8);
   assert.equal(new Set(ranked.slice(0,5).map(r=>r.sourceId)).size,5);
+  const capped = dedupeAndRank(rows, {...options, sources: [{id:'github-ai', type:'github', label:'GH', poolLimit:5}]});
+  assert.equal(capped.length, 5);
 });
 
 function watch(t:TestContext):SourceConfig {
@@ -89,6 +96,25 @@ function watch(t:TestContext):SourceConfig {
     xWatch:{enabled:true,handles:['@OpenAI','karpathy'],dailyReads:12,totalReads:14}}));
   return loadConfig(file).config.sources.find(s=>s.type==='x-watch')!;
 }
+
+test('X watch rotates 50 unique accounts in ten batches and rejects a 51st before querying', async t => {
+  const handles = Array.from({ length: 50 }, (_, i) => 'author' + i);
+  const src = { ...watch(t), handles, accountsPerRefresh: 5, dailyReads: 100, totalReads: 2000 };
+  assert.equal(src.poolLimit, undefined);
+  let time = nowMs;
+  const queried: string[] = [];
+  const adapter = new XWatchAdapter(async url => {
+    queried.push(new URL(url).searchParams.get('query')!.split(' ')[0]);
+    return { meta: { result_count: 0 } };
+  }, () => time, () => 'fake');
+  await assert.rejects(adapter.fetch({ ...src, handles: [...handles, 'extra'] }), /1–50/);
+  for (let i = 1; i <= 10; i++) {
+    await adapter.fetch(src);
+    assert.equal(queried.length, 5 * i);
+    time += 15 * 60_000;
+  }
+  assert.deepEqual(queried, handles.map(h => 'from:' + h));
+});
 
 test('mock X search rotates handles, excludes replies and reposts, persists large IDs and limits reads across restarts', async t=>{
   const src=watch(t);
@@ -189,4 +215,22 @@ test('partial X response preserves previous results and charges a failed page co
   assert.equal(posts.length,1);
   assert.equal(watchStatus(src,nowMs).daily,11);
   assert.equal(watchStatus(src,nowMs).state,'error');
+});
+
+test('verbatim watch subset preserves short and long post text, including links and newlines', async t => {
+  const src = { ...watch(t), verbatimHandles: ['@OPENAI'], accountsPerRefresh: 2, dailyReads: 100, totalReads: 2000 };
+  const original = 'Here is a test!\n\n' + 'long post '.repeat(80) + 'https://t.co/example #AI';
+  const fields: string[] = [];
+  const adapter = new XWatchAdapter(async url => {
+    fields.push(new URL(url).searchParams.get('tweet.fields')!);
+    return {data:[
+      {id:'123',text:'Truncated text…',note_tweet:{text:original},created_at:iso()},
+      {id:'124',text:'发布了！',created_at:iso()},
+    ],meta:{result_count:2}};
+  },()=>nowMs,()=> 'fake');
+  await assert.rejects(adapter.fetch({...src,verbatimHandles:['unlisted']}), /Unwatched/);
+  const items = await adapter.fetch(src);
+  assert.deepEqual(fields,['created_at,note_tweet','created_at']);
+  assert.deepEqual(items.map(i=>i.postText),[original,'发布了！',undefined]);
+  assert.equal(items[2].title,'Truncated text…');
 });

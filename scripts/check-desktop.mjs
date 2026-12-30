@@ -16,7 +16,7 @@ assert.equal(new Set(rows.map(i => i.id)).size, rows.length);
 assert.equal(new Set(rows.map(i => i.url)).size, rows.length);
 assert.equal(full.items.length - full.dismissedCount, rows.length);
 assert(rows.every(i => /^https?:$/.test(new URL(i.url).protocol) && Date.parse(i.publishedAt) && i.title.trim()));
-if (snapshot.display.lang === 'zh') assert(rows.every(i => i.titleZh && i.summaryZh));
+if (snapshot.display.lang === 'zh') assert(rows.every(i => i.postText || (i.titleZh && i.summaryZh)));
 for (const item of watch) {
   assert(full.xStatus.watch.handles.some(h => h.toLowerCase() === item.author.slice(1).toLowerCase()));
   assert(item.url.startsWith('https://x.com/' + item.author.slice(1) + '/status/'));
@@ -35,14 +35,14 @@ async function open(width, height, path) {
 async function board(width,height,lang) {
   const p=await open(width,height,'/?live=0&rotate=0&mode=board&lang='+lang);
   await p.waitForSelector('#boardList .signal-row');
-  if (snapshot.display.showUsage) await p.waitForSelector('.provider-block');
+  if (snapshot.display.showUsage && snapshot.usageEnabled) await p.waitForSelector('.provider-block');
   const pages=Number(await p.locator('#boardList').getAttribute('data-pages'));
   const pinned=await p.locator('#breakingList [data-id]').evaluateAll(els=>els.map(el=>el.dataset.id));
   assert.equal(await p.locator('.status-line,.zone-header,.provider-stats').count(),0);
   if (!snapshot.breaking.length && snapshot.headlineOrder) {
     assert.deepEqual(pinned,snapshot.headlineOrder.slice(0,1));
   }
-  if (snapshot.display.showUsage) {
+  if (snapshot.display.showUsage && snapshot.usageEnabled) {
     const btn=p.locator('#usageZone #btnUsageRefresh');
     assert(await btn.isVisible());
     assert(await btn.evaluate(el=>{
@@ -89,7 +89,7 @@ async function board(width,height,lang) {
         if(!el.getClientRects().length) continue;
         const r=el.getBoundingClientRect();
         if(r.bottom>stage.bottom+1||r.top<stage.top-1||r.right>stage.right+1||r.left<stage.left-1||
-          el.scrollWidth>el.clientWidth+2||el.scrollHeight>el.clientHeight+2) failures.push(el.className);
+          el.scrollWidth>el.clientWidth+2||(!el.matches(".post-preview, .post-zh") && el.scrollHeight>el.clientHeight+2)) failures.push(el.className);
       }
       return {failures, ids:[...document.querySelectorAll('#boardList .signal-row')].map(el=>el.dataset.id)};
     });
