@@ -74,7 +74,7 @@ export class FeedEngine extends EventEmitter {
     const freshSince = Date.now() - 6 * 3600_000;
     const visible = rankDistinct(unread, { ...this.config.refresh, sources:this.config.sources,
       interests:this.history.preferences, explore:true,
-      priority: i => Number(Date.parse(i.publishedAt) >= freshSince) });
+      priority: i => i.postText ? 2 : Number(Date.parse(i.publishedAt) >= freshSince) });
     const selected = new Set(visible);
     this.reserve = unread.filter(i => !selected.has(i));
     // Keep the archive and restore controls available outside the visible quotas.
@@ -197,10 +197,9 @@ export class FeedEngine extends EventEmitter {
     try {
       if (!fs.existsSync(this.dismissedFile)) return;
       const parsed = JSON.parse(fs.readFileSync(this.dismissedFile, 'utf-8'));
-      const cutoff = Date.now() - 14 * 86_400_000;
       // Legacy files map each ID directly to its timestamp.
       for (const [id, value] of Object.entries(parsed ?? {})) {
-        if (typeof value !== 'number' || value < cutoff) continue;
+        if (typeof value !== 'number' || !Number.isFinite(value)) continue;
         const at = value;
         const aliases = parsed._aliases?.[id];
         const keys = new Set<string>([id]);
@@ -374,7 +373,7 @@ export class FeedEngine extends EventEmitter {
       const incoming = new Set(freshlyFetched.filter(i=>watches.has(i.sourceId)).map(i=>i.id));
       const watched = (i: SignalItem) => incoming.has(i.id) || !!i.relatedIds?.some(id=>incoming.has(id));
       const freshSince = Date.now() - 6 * 3600_000;
-      const priority = (i: SignalItem) => watched(i) ? 3 : watches.has(i.sourceId) ? 2 :
+      const priority = (i: SignalItem) => i.postText ? 4 : watched(i) ? 3 : watches.has(i.sourceId) ? 2 :
         Number(Date.parse(i.publishedAt) >= freshSince);
       const pool = { ...ranking, maxItems:ranking.maxItems+12,
         sources:ranking.sources.map(s=>({...s,poolLimit:undefined})) };
@@ -384,11 +383,11 @@ export class FeedEngine extends EventEmitter {
       this.linkDismissals(distinct);
       const read = distinct.filter(i=>this.isDismissed(i.id)).slice(0,ranking.maxItems);
       let ranked = rankDistinct(distinct.filter(i=>!this.isDismissed(i.id)), {...pool,priority});
-      if (incoming.size) ranked.sort((a,b)=>Number(watched(b))-Number(watched(a)));
+      if (incoming.size) ranked.sort((a,b)=>Number(!!b.postText)-Number(!!a.postText) || Number(watched(b))-Number(watched(a)));
       ranked.push(...read);
       if (this.config.llm.enabled) {
         let budget = Math.max(1,this.config.llm.maxPerRefresh);
-        ranked = ranked.filter(i=>isPersonal(i) || (i.editorRevision===3 && hasEditorialCopy(i)) || budget-- > 0 || hasEditorialCopy(i));
+        ranked = ranked.filter(i=>isPersonal(i) || (i.editorRevision===3 && hasEditorialCopy(i)) || budget-- > 0 || i.postText || hasEditorialCopy(i));
       }
       const [enriched, mediaResolved] = await Promise.all([
         enrichSignalsWithLlm(ranked, this.config.llm),

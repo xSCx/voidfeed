@@ -310,6 +310,7 @@ export function loadConfig(explicitPath?: string): { config: VoidfeedConfig; con
       onlyWhenActive: parsed.xWatch.onlyWhenActive,
       aiOnlyHandles: parsed.xWatch.aiOnlyHandles, accountsPerRefresh: parsed.xWatch.accountsPerRefresh,
       handles: parsed.xWatch.handles, verbatimHandles: parsed.xWatch.verbatimHandles,
+      verbatimCatchUp: parsed.xWatch.verbatimCatchUp,
       dailyReads: parsed.xWatch.dailyReads, totalReads: parsed.xWatch.totalReads,
       firstParty: true, maxAgeHours: 48,
     });

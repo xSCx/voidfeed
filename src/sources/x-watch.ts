@@ -51,6 +51,16 @@ function cap(value: number, maximum: number) {
   return value;
 }
 
+// An explicit, one-day catch-up can only fund original posts. The normal
+// limit still applies to every other account, even mid-batch.
+function verbatimLimit(src: SourceConfig, now: number, daily: number) {
+  const extra = src.verbatimCatchUp;
+  if (!extra || !src.verbatimHandles?.length) return daily;
+  const until = Date.parse(extra.until);
+  if (!(now < until) || Math.floor(now / 86400000) !== Math.floor((until - 1) / 86400000)) return daily;
+  return Math.max(daily, cap(extra.dailyLimit, 2000));
+}
+
 // One configured author per query avoids paid author expansions. Each author has
 // a separate high-water mark. If more than ten posts arrive, sample the newest ten.
 export class XWatchAdapter implements SourceAdapter {
@@ -91,8 +101,8 @@ export class XWatchAdapter implements SourceAdapter {
         throw new Error('Invalid X watch ledger');
       }
       if (day > state.day) { state.day = day; state.daily = 0; }
-      const withinBudget = () => state.total + PAGE <= total && state.daily + PAGE <= daily;
-      if (!withinBudget()) return [];
+      const withinBudget = (handle: string) => state.total + PAGE <= total &&
+        state.daily + PAGE <= (verbatim.has(handle) ? verbatimLimit(src, this.now(), daily) : daily);
       const checked = state.checked ??= {};
       if (state.lastHandle && !checked['@' + state.lastHandle]) checked['@' + state.lastHandle] = state.last;
       // Wake can advance to the next authors, but never repeat the same author
@@ -100,8 +110,13 @@ export class XWatchAdapter implements SourceAdapter {
       const wake = context?.wake && src.onlyWhenActive;
       const earlyWake = wake && time - (state.lastWake ?? 0) >= 15 * 60_000 && time - state.last >= 60_000;
       if (!earlyWake && (state.lastBatch || size === 1) && time - state.last < 15 * 60_000) return [];
-      const authors = handles.filter(h => time - (checked['@' + h] ?? 0) >= 15 * 60_000)
-        .sort((a,b) => (checked['@' + a] ?? 0) - (checked['@' + b] ?? 0)).slice(0, size);
+      const startOfDay = Date.parse(day);
+      const lastCheck = (h: string) => checked['@' + h] ?? 0;
+      // Check the full-text list first each budget day. Afterwards resume
+      // oldest-first rotation so new accounts cannot monopolize tomorrow.
+      const firstPass = (h: string) => Number(verbatim.has(h) && lastCheck(h) < startOfDay);
+      const authors = handles.filter(h => time - lastCheck(h) >= 15 * 60_000 && withinBudget(h))
+        .sort((a,b) => firstPass(b) - firstPass(a) || lastCheck(a) - lastCheck(b)).slice(0, size);
       if (!authors.length) return [];
       const bearer = await this.token();
       if (!canPoll()) return [];
@@ -117,7 +132,8 @@ export class XWatchAdapter implements SourceAdapter {
       delete state.lastError;
       const items: SignalItem[] = [];
       for (const handle of authors) {
-        if (!canPoll() || !withinBudget()) break;
+        if (!canPoll()) break;
+        if (!withinBudget(handle)) continue;
         const key = '@' + handle;
         const url = new URL('https://api.x.com/2/tweets/search/recent');
         const filter = aiOnly.has(handle) ? ' ' + AI_FILTER : '';
@@ -186,7 +202,7 @@ export class XWatchAdapter implements SourceAdapter {
 
 // Expose only operational counters to the management page, never cursors, paths or credentials.
 export function watchStatus(src: SourceConfig, now = Date.now()) {
-  const dailyLimit = src.dailyReads ?? 30;
+  const dailyLimit = verbatimLimit(src, now, src.dailyReads ?? 30);
   const totalLimit = src.totalReads ?? 2000;
   const base = { handles: src.handles ?? [], aiOnlyHandles: src.aiOnlyHandles ?? [],
     verbatimHandles: src.verbatimHandles ?? [],

@@ -1073,6 +1073,15 @@ body.theme-terminal .signal-sub {
   display: none;
 }
 
+.feed-zone:has(.empty-state:not(.is-hidden)) > :is(.board-stage, .stream-viewport, .spotlight-stage) {
+  display: none;
+}
+
+.empty-label {
+  font: 14px/1.6 var(--font-body);
+  letter-spacing: normal;
+}
+
 .empty-actions {
   display: none;
   gap: 10px;
@@ -1887,7 +1896,7 @@ body.archive-body {
 .recap-title { display:flex; justify-content:space-between; align-items:center; gap:8px; color:var(--accent); font:500 16px/1.6 var(--font-body); padding:10px 0 18px; }
 .board-list:has(.recap-title) { overflow-y:auto; max-height:100%; }
 
-/* Watch list previews stay within a page. The reader preserves the full post. */
+/* Fixed-height leads and spotlight cards have the full post in the reader. */
 .post-preview, .post-zh {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1895,11 +1904,22 @@ body.archive-body {
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.archive-item .post-preview, .archive-item .post-zh {
+.archive-item .post-preview, .archive-item .post-zh,
+.board-list .signal-title.post-preview, .board-list .signal-sub.post-zh {
   display: block;
   white-space: pre-wrap;
   -webkit-line-clamp: unset;
 }
+.board-stage { container-type: size; }
+.board-list .signal-row:has(.post-preview) { padding-block: 9px; }
+.board-list .signal-main:has(.post-preview) {
+  max-height: calc(100cqh - 24px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.board-list .signal-main:has(.post-preview) .signal-meta { margin-bottom: 4px; }
+.board-list .signal-title.post-preview { font: 500 16px/21px var(--font-body); }
+.board-list .signal-sub.post-zh { margin-top: 5px; font: 400 14.5px/20px var(--font-body); }
 .post-original, .post-translation {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

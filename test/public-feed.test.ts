@@ -234,3 +234,82 @@ test('verbatim watch subset preserves short and long post text, including links 
   assert.deepEqual(items.map(i=>i.postText),[original,'发布了！',undefined]);
   assert.equal(items[2].title,'Truncated text…');
 });
+
+test('each X budget day checks original authors before newly added or stale summary accounts',async t=>{
+  const src = {...watch(t),handles:['new','a','b','c'],verbatimHandles:['A','b','c'],accountsPerRefresh:2,dailyReads:100,totalReads:2000};
+  let time=nowMs+3600000;
+  const authors:string[]=[];
+  const api=new XWatchAdapter(async url=>{
+    authors.push(new URL(url).searchParams.get('query')!.split(' ')[0]);
+    return {meta:{result_count:0}};
+  },()=>time,()=> 'test');
+  await api.fetch(src);
+  time+=900000;
+  await api.fetch(src);
+  assert.deepEqual(authors,['from:a','from:b','from:c','from:new']);
+  time+=86400000;
+  await api.fetch({...src,handles:['never',...src.handles]});
+  assert.deepEqual(authors.slice(-2),['from:a','from:b']);
+});
+
+test('temporary X budget is limited to originals, expires on schedule and cannot raise the total cap',async t=>{
+  let time=nowMs+3600000;
+  const until=nowMs+12*3600000;
+  const src={...watch(t),handles:['new','a','b'],verbatimHandles:['a','b'],accountsPerRefresh:3,
+    dailyReads:100,totalReads:2000,verbatimCatchUp:{until:new Date(until).toISOString(),dailyLimit:142}};
+  writeFileSync(src.watchLedger!,JSON.stringify({day:iso().slice(0,10),daily:92,total:133,index:1,last:0,cursor:{}}));
+  const authors:string[]=[];
+  const api=new XWatchAdapter(async url=>{
+    authors.push(new URL(url).searchParams.get('query')!.split(' ')[0]);
+    return {data:Array.from({length:10},(_,i)=>({id:String(i+1),text:'example',created_at:iso()})),meta:{result_count:10}};
+  },()=>time,()=> 'test');
+  await api.fetch({...src,totalReads:140});
+  assert.equal(authors.length,0);
+  assert.equal(watchStatus(src,nowMs-1).dailyLimit,100);
+  for(let i=0;i<4;i++) { await api.fetch(src); time+=900000; }
+  assert.equal(authors.length,5);
+  assert(!authors.includes('from:new'));
+  const full=watchStatus(src,time);
+  assert.equal(full.daily,142);
+  assert.equal(full.total,183);
+  assert.equal(full.state,'daily-limit');
+  time=until;
+  assert.equal(watchStatus(src,time).dailyLimit,100);
+  await api.fetch({...src,verbatimCatchUp:{...src.verbatimCatchUp,dailyLimit:200}});
+  assert.equal(authors.length,5);
+  assert.equal(watchStatus(src,time+86400000).dailyLimit,100);
+});
+
+test('a partially spent batch cannot borrow the original-only budget for a summary',async t=>{
+  const src={...watch(t),accountsPerRefresh:2,verbatimHandles:['OpenAI'],totalReads:2000,dailyReads:10,
+    verbatimCatchUp:{until:iso(-10),dailyLimit:60}};
+  let calls=0;
+  const api=new XWatchAdapter(async ()=>{
+    calls++;
+    return {data:[{id:'101',text:'Short',created_at:iso()}],meta:{result_count:1}};
+  },()=>nowMs,()=> 'test');
+  assert.equal((await api.fetch(src)).length,1);
+  assert.equal(calls,1);
+});
+
+test('17 original accounts are queried before all 33 summary accounts even if the latter are untouched',async t=>{
+  const original = Array.from({length:17},(_,i)=>'orig'+i);
+  const added = Array.from({length:33},(_,i)=>'new'+i);
+  const src = {...watch(t), handles:[...added,...original], verbatimHandles:original, accountsPerRefresh:5, dailyReads:100,totalReads:2000};
+  writeFileSync(src.watchLedger!,JSON.stringify({day:iso(24).slice(0,10),daily:92,total:133,index:17,last:nowMs-3600000,cursor:{},
+    checked:Object.fromEntries(original.map(h=>['@'+h,nowMs-3600000]))}));
+  let now=nowMs;
+  const checked:string[]=[];
+  const api=new XWatchAdapter(async url=>{
+    const query=new URL(url).searchParams;
+    const handle=query.get('query')!.split(' ')[0].slice(5);
+    checked.push(handle);
+    assert.equal(query.get('tweet.fields')!.includes('note_tweet'),original.includes(handle));
+    return {meta:{result_count:0}};
+  },()=>now,()=> 'test');
+  for(let i=0;i<10;i++) {
+    await api.fetch(src);
+    now+=15*60_000;
+  }
+  assert.deepEqual(checked,[...original,...added]);
+});

@@ -184,5 +184,46 @@ try {
     assert.equal(calls, before);
   }
   console.log('PASS full post and translation on board and archive without regenerating a brief');
+  // Disconnect during a dismissal, reload offline, then recover on the next feed sync.
+  let connected = false, saved = false, refreshes = 0;
+  await page.route('**/api/dismiss', route => {
+    assert.deepEqual(route.request().postDataJSON().ids, ['queued']);
+    if (!connected) return route.abort();
+    saved = true;
+    return route.fulfill({json:{ok:true}});
+  });
+  await page.route('**/api/refresh', route => {
+    assert.equal(route.request().method(), 'POST');
+    refreshes++;
+    return route.fulfill({json:{ok:true}});
+  });
+  await page.route('**/api/feed*', async route => {
+    const json = await (await route.fetch()).json();
+    json.breaking = [];
+    json.items = saved ? [] : [{...json.items[0], id:'queued', sourceId:'x-watch', postText, translationZh}];
+    json.headlineOrder = [];
+    json.musicEnabled = false;
+    await route.fulfill({json});
+  });
+  await page.goto(base + '/?live=0&rotate=0', {waitUntil:'domcontentloaded'});
+  const post = page.locator('#boardList .post-preview');
+  assert.equal(await post.textContent(), postText);
+  assert(await post.evaluate(el => el.scrollHeight <= el.clientHeight + 1));
+  assert.equal(await page.locator('#boardList .post-zh').textContent(), translationZh);
+  await page.locator('[data-dismiss=queued]').click();
+  const capture = page.getByRole('button', {name:'继续捕获'});
+  await capture.waitFor();
+  const queue = () => page.evaluate(() => localStorage.getItem('voidfeed.dismiss.unsaved'));
+  assert.equal(await queue(), JSON.stringify(['queued']));
+  await page.reload({waitUntil:'domcontentloaded'});
+  await capture.waitFor();
+  assert.equal(await page.locator('[data-dismiss=queued]').count(), 0);
+  connected = true;
+  await capture.click();
+  await page.getByText('暂时没有新内容', {exact:true}).waitFor();
+  assert.equal(refreshes, 1);
+  assert(saved);
+  assert.equal(await queue(), null);
+  console.log('PASS full board post, queued dismissal across reload, empty state and manual refresh');
   assert.deepEqual(errors,[]);
 } finally { await browser.close(); }

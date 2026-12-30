@@ -92,6 +92,7 @@ export interface SourceConfig {
   handles?: string[];
   aiOnlyHandles?: string[];
   verbatimHandles?: string[];
+  verbatimCatchUp?: { until: string; dailyLimit: number };
   accountsPerRefresh?: number;
   onlyWhenActive?: boolean;
   dailyReads?: number;
@@ -192,7 +193,7 @@ export interface VoidfeedConfig {
   music: { enabled: boolean; port: number; tokenFile: string };
   usage: UsageConfig;
   x: XConfig;
-  xWatch?: Pick<SourceConfig, 'enabled' | 'handles' | 'aiOnlyHandles' | 'verbatimHandles' | 'accountsPerRefresh' | 'onlyWhenActive' | 'dailyReads' | 'totalReads'>;
+  xWatch?: Pick<SourceConfig, 'enabled' | 'handles' | 'aiOnlyHandles' | 'verbatimHandles' | 'verbatimCatchUp' | 'accountsPerRefresh' | 'onlyWhenActive' | 'dailyReads' | 'totalReads'>;
   sources: SourceConfig[];
 }
 

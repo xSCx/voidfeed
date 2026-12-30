@@ -158,7 +158,7 @@ test('recap replaces only the dismissed row and keeps its replacement across ser
 });
 
 test('single dismissal can fill from other pages, skips oversized rows and never duplicates an ID', () => {
-  const seen = new Map(Array.from('abcdef', (id,i)=>[id,now-100+i]));
+  const seen = new Map(Array.from('abcdef', (id,i)=>[id,now-hour+i]));
   const refill = (ids:string, pages:string[], index:number) => {
     const pool = rows(ids);
     const result = boardPages(pool, new Map(pool.map(it => [it.id, it.id === 'z' ? 2 : 1])),
@@ -171,4 +171,80 @@ test('single dismissal can fill from other pages, skips oversized rows and never
   assert.equal(refill('acde', ['ab','cd','e'], 0), 'ac');
   assert.equal(refill('abc', ['ab','cd'], 1), 'ca');
   assert.equal(refill('a', ['ab'], 0), 'a');
+});
+
+test('× always prefers new stories, then fills from any remaining unread page until empty', () => {
+  const seen = new Map(Array.from('abcd', id => [id, now - 45_000] as const));
+  let pages = ['ab','cd','ef'].map(rows), index = 1;
+  const update = (ids: string, fillTo = 2) => {
+    const pool = rows(ids);
+    ({pages, index} = boardPages(pool, new Map(pool.map(i=>[i.id,1])), 2, 2, pages, index, seen, now, fillTo));
+    assert.deepEqual(pages.flat().map(i=>i.id).sort(), [...ids].sort());
+    const current = pages[index] ?? [];
+    for (const i of current) seen.set(i.id, now);
+    return current.map(i=>i.id).join('');
+  };
+  assert.equal(update('abdef'), 'de');
+  assert.equal(update('abef'), 'ef');
+  assert.equal(update('abf'), 'fa');
+  assert.equal(update('abf', 0), 'fa');
+  assert.equal(update('ab'), 'ab');
+  assert.equal(update('b'), 'b');
+  assert.equal(update(''), '');
+  assert.equal(pages.length, 0);
+  assert.equal(update('g', 0), 'g');
+});
+
+test('an oversized unseen row does not prevent a shorter unread row from filling the slot', () => {
+  const pool = rows('abc');
+  pool[1].relatedIds = ['prior'];
+  const seen = new Map([['prior', now - 1_000]]);
+  const result = boardPages(pool, new Map([['a',1],['b',1],['c',2]]), 2, 2, [rows('ad'),rows('bc')], 0, seen, now, 2);
+  assert.deepEqual(result.pages.map((page:SignalItem[])=>page.map(i=>i.id).join('')), ['ab','c']);
+  assert.deepEqual(nextRotation(result.pages, result.index, seen, 45_000, now), {page:1, delay:45_000});
+});
+
+test('clearing a batch and reopening the board both retain recently displayed unread items', () => {
+  const pool = rows('ab');
+  const seen = new Map([['a', now], ['b', now - 60_000]]);
+  const heights = new Map(pool.map(i=>[i.id,1]));
+  for (const pages of [[], [rows('ab'),rows('cd')]]) {
+    const result = boardPages(pool, heights, 2, 2, pages, pages.length ? 1 : 0, seen, now);
+    assert.deepEqual(result, {pages:[rows('ba')], index:0});
+  }
+});
+
+test('the recap can also refill from recently displayed items until all are dismissed', () => {
+  const seen = new Map([['d', now]]);
+  const recap = {ids:['a','b','c'], since:now-hour};
+  assert.deepEqual(refillRecap(recap, rows('acd'), seen).rows, rows('adc'));
+  assert.deepEqual(refillRecap(recap, rows('acde'), seen).rows, rows('aec'));
+  assert.deepEqual(refillRecap(recap, [], seen).rows, []);
+});
+
+test('the four rows below a pinned lead refill even if the whole board rotated just now', () => {
+  const seen = new Map(Array.from('abcdefgh', (id,i)=>[id, now - 100 + i]));
+  const refill = (ids:string) => {
+    const pool = rows(ids);
+    const {pages,index} = boardPages(pool,new Map(pool.map(i=>[i.id,1])),4,4,
+      [rows('abcd'),rows('efgh')],1,seen,now,5);
+    return pages[index].map((i:SignalItem)=>i.id).join('');
+  };
+  assert.equal(refill('abcdefgi'), 'efgi');
+  assert.equal(refill('abcdefg'), 'efga');
+  assert.equal(refill('acdef'), 'efac');
+  assert.equal(refill('afgh'), 'fgha');
+  assert.equal(refill('agh'), 'gha');
+  assert.equal(refill('fgh'), 'fgh');
+});
+
+test('a new lead cannot replay a recent row after ×, while an existing lead stays pinned', () => {
+  const seen = new Map([['a', now],['b',now-60_000]]);
+  const ctx = {seen,leadId:'a'};
+  const select = (urgent:string, ids:string) => selectBoard(rows(urgent),rows(ids),36,now,true,['b','c'],ctx);
+  assert.equal(select('a','bc').lead.id,'a');
+  assert.equal(select('','bc').lead.id,'c');
+  assert.equal(select('b','c').lead.id,'c');
+  assert.deepEqual(select('b','c').rows,rows('b'));
+  assert.equal(select('','b').lead,undefined);
 });

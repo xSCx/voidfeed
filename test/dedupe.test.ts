@@ -132,7 +132,7 @@ test('dismissals follow normalized URLs, merged sources and restore through any 
   const official = makeItem({id:'official', firstParty:true, sourceId:'vendor', url:'https://vendor.org/post'});
   const updated = makeItem({...report, id:'edited', title:'Revised title', url:'https://www.example.com/story/'});
   const other = makeItem({id:'another', url:'https://example.com/other'});
-  fs.writeFileSync(path.join(dir,'dismissed.json'), JSON.stringify({report:Date.now()}));
+  fs.writeFileSync(path.join(dir,'dismissed.json'), JSON.stringify({report:Date.now()-90*86400000}));
   assert.equal(load(report).getVisibleItems().length, 0);
   assert.deepEqual(load(updated,other).getVisibleItems(), [other]);
   const merged = mergeEvents([updated, official], [[0,1]]);

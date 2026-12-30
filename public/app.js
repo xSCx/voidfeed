@@ -12,7 +12,6 @@ import { enableDesktopClicks } from './desktop.js';
     board: null,
     items: [],
     totalCount: 0,
-    dismissedCount: 0,
     updatedAt: null,
     usage: null,
     usageEnabled: false,
@@ -63,7 +62,6 @@ import { enableDesktopClicks } from './desktop.js';
     emptyLabel: document.getElementById('emptyLabel'),
     emptyActions: document.getElementById('emptyActions'),
     btnEmptyRefresh: document.getElementById('btnEmptyRefresh'),
-    btnEmptyRestore: document.getElementById('btnEmptyRestore'),
     ambientHud: document.getElementById('ambientHud'),
     btnNextBatch: document.getElementById('btnNextBatch'),
     btnDismissBatch: document.getElementById('btnDismissBatch'),
@@ -86,7 +84,7 @@ import { enableDesktopClicks } from './desktop.js';
     safeGuide: document.getElementById('safeGuide'),
   };
 
-  // Exposure affects rotation only. Explicit dismissals belong to the server.
+  // Exposure limits automatic repeats. Explicit dismissals belong to the server.
   const shown = new Map();
   const shownKey = 'voidfeed.board.shown.v1';
   try {
@@ -134,6 +132,33 @@ import { enableDesktopClicks } from './desktop.js';
   }
 
   const pendingDismissals = new Set();
+  // Only queue clicks awaiting acknowledgement. Once saved, the server
+  // owns read state, including any explicit restore from the archive.
+  const unsavedKey = 'voidfeed.dismiss.unsaved';
+  const unsaved = new Set();
+  try {
+    for (const id of JSON.parse(localStorage.getItem(unsavedKey) || '[]')) {
+      if (typeof id === 'string' && id) unsaved.add(id);
+    }
+  } catch { /* In-memory only. */ }
+  function saveQueue() {
+    try {
+      if (unsaved.size) localStorage.setItem(unsavedKey, JSON.stringify([...unsaved]));
+      else localStorage.removeItem(unsavedKey);
+    } catch { /* In-memory only. */ }
+  }
+  async function saveDismissals(ids) {
+    try {
+      const response = await fetch('/api/dismiss', {
+        method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+      if (!response.ok) return false;
+      for (const id of ids) unsaved.delete(id);
+      saveQueue();
+      return true;
+    } catch { return false; }
+  }
   let feedRequest = 0;
   let deferredFeed = false;
   let deferredResize = false;
@@ -318,6 +343,7 @@ import { enableDesktopClicks } from './desktop.js';
       const label = state.board.kind === 'digest' ? '过去 24 小时' : '重点';
       parts.unshift(`<span class="lead-marker">${label}</span>`, '<span class="signal-sep">·</span>');
     }
+    if (item.postText) parts.push('<span class="signal-sep">·</span>', '<span>原帖</span>');
     if (item.alsoOn && item.alsoOn.length > 0) {
       const sources = item.alsoOn.slice(0,2).join(' · ') + (item.alsoOn.length > 2 ? ' 等' + item.alsoOn.length + ' 家' : '');
       parts.push(`<span class="signal-also">+${escapeHtml(sources)}</span>`);
@@ -512,6 +538,7 @@ import { enableDesktopClicks } from './desktop.js';
     if (recap) return leaveRecap();
     const pages = totalBoardPages();
     if (pages <= 1) return;
+    rememberScreen(currentBoardItems());
     state.boardPage = (state.boardPage + delta + pages) % pages;
     renderBoard(true);
   }
@@ -780,13 +807,15 @@ import { enableDesktopClicks } from './desktop.js';
   function render(animateBoard = false, fillTo = 0) {
     if (reader.active) reader.close();
     applyDisplayClasses();
-    state.board = selectBoard(state.breaking, state.items, state.breakingHours, Date.now(), state.mode === 'board', state.headlineOrder);
+    const exposure = state.mode === 'board' && state.board ? { seen: shown, leadId: state.board.lead?.id } : undefined;
+    state.board = selectBoard(state.breaking, state.items, state.breakingHours, Date.now(),
+      state.mode === 'board', state.headlineOrder, exposure);
     if (state.mode !== 'board') recap = null;
     if (recap) {
       const all = [...state.breaking,...state.items];
       const { recap: updated, rows } = refillRecap(recap, all, shown);
       recap = updated;
-      if (rows.length || (recapRequested && !recap.ids.length)) {
+      if (rows.length || (recapRequested && !recap.ids.length && all.length)) {
         state.board = { rows, expiresAt:Infinity };
       } else recap = null;
     }
@@ -795,15 +824,8 @@ import { enableDesktopClicks } from './desktop.js';
     const hasFeedItems = state.board.rows.length > 0;
     const hasAnyItems = !!recap || hasFeedItems || !els.breakingZone.hidden;
     els.emptyState.classList.toggle('is-hidden', hasAnyItems);
-    if (!hasAnyItems) {
-      if (state.dismissedCount > 0) {
-        els.emptyLabel.textContent = `ALL CAUGHT UP · ${state.dismissedCount} READ`;
-        els.emptyActions.classList.add('is-visible');
-      } else {
-        els.emptyLabel.textContent = 'VOIDFEED · LISTENING FOR SIGNALS';
-        els.emptyActions.classList.remove('is-visible');
-      }
-    }
+    els.emptyActions.classList.toggle('is-visible', !hasAnyItems);
+    if (!hasAnyItems) els.emptyLabel.textContent = '暂无新内容';
 
     if (state.mode === 'board' && !recap) paginateBoard(fillTo);
     renderXStatus();
@@ -829,50 +851,32 @@ import { enableDesktopClicks } from './desktop.js';
   async function dismissIds(ids, animate = false) {
     ids = [...new Set(ids)].filter(id => !pendingDismissals.has(id));
     if (!ids.length) return;
-    for (const id of ids) pendingDismissals.add(id);
+    for (const id of ids) {
+      pendingDismissals.add(id);
+      unsaved.add(id);
+    }
+    saveQueue();
+    clearBoardTimer();
     // An old feed response must not undo local clicks, even during the fade.
     feedRequest++;
+    const saving = saveDismissals(ids);
     if (animate) await new Promise(resolve => setTimeout(resolve, 180));
-    const fillTo = animate && state.mode === 'board' ? currentBoardItems().length : 0;
+    const fillTo = animate && state.mode === 'board' ? state.pageSize : 0;
     state.breaking = state.breaking.filter(it => !pendingDismissals.has(it.id));
     state.items = state.items.filter(it => !pendingDismissals.has(it.id));
-    state.dismissedCount += ids.length;
     if (!reader.active) render(state.mode === 'board' && ids.length > 1, fillTo);
     else deferredFeed = true;
 
     try {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        if (attempt) await new Promise(resolve => setTimeout(resolve, 500 * attempt));
-        try {
-          const response = await fetch('/api/dismiss', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ids }),
-          });
-          if (response.ok) return;
-          if (response.status < 500) break;
-        } catch { /* Retry an idempotent dismissal on a transient disconnect. */ }
+      if (await saving) return;
+      for (const delay of [500, 1000]) {
+        await new Promise(resolve => setTimeout(resolve, delay));
+        if (await saveDismissals(ids)) return;
       }
-      console.warn('Could not save read status. Reloading the feed.');
+      console.warn('Read status queued for the next feed sync.');
     } finally {
       for (const id of ids) pendingDismissals.delete(id);
       if (!pendingDismissals.size) void loadFeed(true);
-    }
-  }
-
-  async function restoreAll() {
-    if (pendingDismissals.size) return;
-    try {
-      await fetch('/api/restore', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
-      state.boardPage = 0;
-      state.boardPages = [];
-      await loadFeed(true);
-    } catch {
-      // ignore
     }
   }
 
@@ -942,15 +946,17 @@ import { enableDesktopClicks } from './desktop.js';
     const request = ++feedRequest;
     if (reader.active) { deferredFeed = true; return; }
     try {
+      if (unsaved.size) await saveDismissals([...unsaved]);
+      if (request !== feedRequest) return;
       const res = await fetch(recapRequested && !lastRecap ? '/api/feed?recap=1' : '/api/feed', { cache: 'no-store' });
-      if (!res.ok) return;
+      if (!res.ok) return false;
       const data = await res.json();
       if (request !== feedRequest) return;
       if (reader.active) { deferredFeed = true; return; }
       const usageEnabled = data.usageEnabled === true;
       const musicEnabled = data.musicEnabled === true;
       const changed = usageEnabled !== state.usageEnabled || musicEnabled !== state.musicEnabled;
-      if (!preserveMode || changed) mergeDisplayConfig(data.display);
+      if (!preserveMode || state.version == null || changed) mergeDisplayConfig(data.display);
       els.btnUsage.hidden = !usageEnabled && !musicEnabled;
       if (els.btnUsage.hidden) state.showUsage = false;
       if (changed) {
@@ -963,8 +969,9 @@ import { enableDesktopClicks } from './desktop.js';
       acceptRecap(data.recap);
       reader.configure(data.reader);
       state.headlineOrder = data.headlineOrder;
-      state.breaking = Array.isArray(data.breaking) ? data.breaking : [];
-      state.items = Array.isArray(data.items) ? data.items : [];
+      const unread = item => !unsaved.has(item.id) && !item.relatedIds?.some(id => unsaved.has(id));
+      state.breaking = Array.isArray(data.breaking) ? data.breaking.filter(unread) : [];
+      state.items = Array.isArray(data.items) ? data.items.filter(unread) : [];
 
       // Optional preview mode (?breaking=demo) when user wants to test Breaking layout on quiet days
       if (params.get('breaking') === 'demo' && state.breaking.length === 0 && state.items.length > 0) {
@@ -975,12 +982,13 @@ import { enableDesktopClicks } from './desktop.js';
 
       state.version = data.version;
       state.totalCount = data.totalCount ?? state.items.length;
-      state.dismissedCount = data.dismissedCount ?? 0;
       state.updatedAt = data.updatedAt;
       if (data.xStatus) state.xStatus = data.xStatus;
       render(false);
+      return true;
     } catch {
       // keep existing items on transient disconnect
+      return false;
     }
   }
 
@@ -1106,17 +1114,21 @@ import { enableDesktopClicks } from './desktop.js';
   });
 
   els.btnEmptyRefresh.addEventListener('click', async () => {
-    els.btnEmptyRefresh.textContent = '同步中…';
+    const button = els.btnEmptyRefresh;
+    if (button.disabled) return;
+    button.disabled = true;
+    button.textContent = '捕获中…';
     try {
-      await fetch('/api/refresh', { method: 'POST' });
-      await loadFeed(true);
+      const res = await fetch('/api/refresh', { method: 'POST' });
+      if (!res.ok) throw new Error('Refresh failed');
+      if (await loadFeed(true) === false) throw new Error('Feed unavailable');
+      if (els.emptyActions.classList.contains('is-visible')) els.emptyLabel.textContent = '暂时没有新内容';
+    } catch {
+      els.emptyLabel.textContent = '捕获失败，请稍后重试';
     } finally {
-      els.btnEmptyRefresh.textContent = '刷新信号';
+      button.disabled = false;
+      button.textContent = '继续捕获';
     }
-  });
-
-  els.btnEmptyRestore.addEventListener('click', () => {
-    void restoreAll();
   });
 
   els.boardStage.addEventListener('mouseenter', () => {

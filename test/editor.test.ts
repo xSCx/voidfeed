@@ -242,6 +242,7 @@ test('original watch posts get complete translations in a separate batch, newer 
       if (id === 'post' && prompt.includes('translationZh') && text === ${JSON.stringify(original)}) {
         return { id, keep:true, translationZh:${JSON.stringify(translation)}, titleZh:'ignore this' };
       }
+      if (id === 'short' || id === 'filtered') return {id,keep:false};
       if (id === 'news' && !prompt.includes('translationZh') && !text) {
         return { id, keep:true, titleZh:'新闻标题', summaryZh:'新闻摘要' };
       }
@@ -251,7 +252,9 @@ test('original watch posts get complete translations in a separate batch, newer 
   `, { mode: 0o700 });
   const input = [row('post','I tested this.',{sourceId:'x-watch',postText:original}),
     row('news','Another update',{sourceId:'x-watch'}),
-    row('missing','Still waiting',{sourceId:'x-watch',postText:'Missing translation'})];
+    row('missing','Still waiting',{sourceId:'x-watch',postText:'Missing translation'}),
+    row('short','Quick question?',{sourceId:'x-watch',postText:'Quick question?'}),
+    row('filtered','An unselected summary',{sourceId:'x-watch'})];
   const { enrichSignalsWithLlm } = await import('../src/pipeline/enrich.js');
   const {items, enrichedCount} = await enrichSignalsWithLlm(input,llm);
   assert.equal(enrichedCount,2);
@@ -262,6 +265,8 @@ test('original watch posts get complete translations in a separate batch, newer 
   assert.equal(items[1].translationZh,undefined);
   assert.equal(items[2].translationZh,undefined);
   assert.equal(items[2].editorRevision,undefined);
+  assert.equal(items[3].postText,'Quick question?');
+  assert.equal(items.length,4);
   const cached = dedupeAndRank([input[0],items[0]],options);
   assert.equal(cached[0].translationZh,translation);
   assert.equal((await enrichSignalsWithLlm(cached,llm)).skippedReason,'already enriched');

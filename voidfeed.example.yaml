@@ -111,12 +111,16 @@ xWatch:
   enabled: false
   # Set true on macOS to resume on display wake and unlock.
   onlyWhenActive: false
+  # Up to 50 distinct accounts, rotated in batches of 1 to 6.
   handles: [OpenAI, AnthropicAI, GoogleDeepMind, deepseek_ai, karpathy, bcherny, simonw, steipete]
   accountsPerRefresh: 2
   # Subset of handles to query with an AI topic filter
   aiOnlyHandles: []
-  # Up to 50 handles in total. For this subset keep full text and translate when AI is on.
+  # Check these authors first each UTC day. Keep their posts and translate them in full.
   verbatimHandles: []
+  # Optional for one UTC budget day only. dailyLimit is the absolute ceiling,
+  # including dailyReads. Only verbatimHandles may use the increase. totalReads still applies.
+  # verbatimCatchUp: { until: "YYYY-MM-DDT23:59:59Z", dailyLimit: 50 }
   dailyReads: 30
   totalReads: 2000
 

@@ -16,7 +16,7 @@ assert.equal(new Set(rows.map(i => i.id)).size, rows.length);
 assert.equal(new Set(rows.map(i => i.url)).size, rows.length);
 assert.equal(full.items.length - full.dismissedCount, rows.length);
 assert(rows.every(i => /^https?:$/.test(new URL(i.url).protocol) && Date.parse(i.publishedAt) && i.title.trim()));
-if (snapshot.display.lang === 'zh') assert(rows.every(i => i.postText || (i.titleZh && i.summaryZh)));
+if (snapshot.display.lang === 'zh') assert(rows.every(i => i.postText ? i.translationZh : i.titleZh && i.summaryZh));
 for (const item of watch) {
   assert(full.xStatus.watch.handles.some(h => h.toLowerCase() === item.author.slice(1).toLowerCase()));
   assert(item.url.startsWith('https://x.com/' + item.author.slice(1) + '/status/'));
@@ -89,7 +89,7 @@ async function board(width,height,lang) {
         if(!el.getClientRects().length) continue;
         const r=el.getBoundingClientRect();
         if(r.bottom>stage.bottom+1||r.top<stage.top-1||r.right>stage.right+1||r.left<stage.left-1||
-          el.scrollWidth>el.clientWidth+2||(!el.matches(".post-preview, .post-zh") && el.scrollHeight>el.clientHeight+2)) failures.push(el.className);
+          el.scrollWidth>el.clientWidth+2||(!el.matches(".breaking-item .post-preview, .breaking-item .post-zh") && el.scrollHeight>el.clientHeight+2)) failures.push(el.className);
       }
       return {failures, ids:[...document.querySelectorAll('#boardList .signal-row')].map(el=>el.dataset.id)};
     });

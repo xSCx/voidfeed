@@ -1,8 +1,14 @@
 const DAY = 86_400_000;
 const COOLDOWN = 30 * 60_000;
+const REPLAY_INTERVAL = 3 * 60_000;
 
 function lastShown(item, seen) {
   return Math.max(seen.get(item.id) ?? 0, ...(item.relatedIds ?? []).map(id => seen.get(id) ?? 0));
+}
+
+function canResurface(item, seen, now) {
+  const last = lastShown(item, seen);
+  return !last || last <= now - COOLDOWN;
 }
 
 // Manual navigation is unrestricted. An automatic repeat must wait for every
@@ -17,7 +23,7 @@ export function nextRotation(pages, index, seen, interval, now = Date.now()) {
     if (!next || last < next.last) next = { page, last };
   }
   if (!next) return;
-  return { page: next.page, delay: Math.max(interval, 3 * 60_000, next.last + COOLDOWN - now) };
+  return { page: next.page, delay: Math.max(interval, REPLAY_INTERVAL, next.last + COOLDOWN - now) };
 }
 
 // Automatic highlights only change ordering. Pagination and the pinned lead
@@ -92,9 +98,10 @@ export function boardPages(rows, heights, room, limit, pages, index, seen, now =
     return { pages: pack(previous.sort(oldestFirst)), index: 0 };
   }
   const past = pack(previous);
-  // Never strand a new item on a page held back by the cooldown of a neighbour.
-  const cooling = pending.findIndex(item => lastShown(item, seen) > now - COOLDOWN);
-  const split = cooling < 0 ? pending.length : cooling;
+  // Exposure only schedules future rotations. On a fresh page, use the
+  // oldest eligible unread rows too, even if every page has already rotated.
+  const cooling = pending.findIndex(item => !canResurface(item, seen, now));
+  const split = !current.length || cooling < 0 ? pending.length : cooling;
   const upcoming = pack([...current, ...pending.slice(0, split)]);
   upcoming.push(...pack(pending.slice(split)));
   return { pages: [...past, ...upcoming], index: past.length };
@@ -102,13 +109,15 @@ export function boardPages(rows, heights, room, limit, pages, index, seen, now =
 
 // The editor returns ids only. Resolve them against the current visible feed
 // so an old response cannot bring back an expired or dismissed story.
-export function selectBoard(breaking, items, maxAgeHours, now = Date.now(), allowDigest = true, headlineOrder) {
+export function selectBoard(breaking, items, maxAgeHours, now = Date.now(), allowDigest = true, headlineOrder,
+  { seen, leadId } = {}) {
   const age = item => now - Date.parse(item.publishedAt);
-  const urgent = breaking.find(item => age(item) >= 0 && age(item) < maxAgeHours * 3_600_000);
+  const canPin = item => !seen || item.id === leadId || canResurface(item, seen, now);
+  const urgent = breaking.find(item => canPin(item) && age(item) >= 0 && age(item) < maxAgeHours * 3_600_000);
   let lead = urgent;
   if (!urgent && allowDigest) {
     const fresh = items.filter(item =>
-      age(item) >= 0 && age(item) < DAY && !item.fromExtension && item.sourceId !== 'hn-ai' &&
+      canPin(item) && age(item) >= 0 && age(item) < DAY && !item.fromExtension && item.sourceId !== 'hn-ai' &&
       (item.sourceId !== 'github-ai' || item.alsoOn?.length) &&
       (item.titleZh || item.title) && (item.translationZh || item.summaryZh || item.summary));
     if (Array.isArray(headlineOrder)) {
